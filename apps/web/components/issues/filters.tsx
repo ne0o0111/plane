@@ -91,6 +91,7 @@ export const HeaderFilters = observer(function HeaderFilters(props: Props) {
           cycleViewDisabled={!currentProjectDetails?.cycle_view}
           moduleViewDisabled={!currentProjectDetails?.module_view}
           isEpic={storeType === EIssuesStoreType.EPIC}
+          hideGroupBy={storeType === EIssuesStoreType.PROJECT}
         />
       </FiltersDropdown>
       {canUserCreateIssue ? (

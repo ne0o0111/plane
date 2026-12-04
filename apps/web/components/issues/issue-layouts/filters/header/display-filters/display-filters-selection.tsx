@@ -32,6 +32,7 @@ type Props = {
   cycleViewDisabled?: boolean;
   moduleViewDisabled?: boolean;
   isEpic?: boolean;
+  hideGroupBy?: boolean;
 };
 
 export const DisplayFiltersSelection = observer(function DisplayFiltersSelection(props: Props) {
@@ -45,6 +46,7 @@ export const DisplayFiltersSelection = observer(function DisplayFiltersSelection
     cycleViewDisabled = false,
     moduleViewDisabled = false,
     isEpic = false,
+    hideGroupBy = false,
   } = props;
 
   const isDisplayFilterEnabled = (displayFilter: keyof IIssueDisplayFilterOptions) =>
@@ -61,9 +63,12 @@ export const DisplayFiltersSelection = observer(function DisplayFiltersSelection
   // the menu has three sections; a separator only shows with a section on both sides of it
   const showDisplayProperties =
     !!layoutDisplayFiltersOptions?.display_properties && layoutDisplayFiltersOptions.display_properties.length > 0;
-  const showGroupBy = isDisplayFilterEnabled("group_by");
+  const showGroupBy = !hideGroupBy && isDisplayFilterEnabled("group_by");
   const showSubGroupBy =
-    isDisplayFilterEnabled("sub_group_by") && displayFilters?.group_by !== null && displayFilters?.layout === "kanban";
+    !hideGroupBy &&
+    isDisplayFilterEnabled("sub_group_by") &&
+    displayFilters?.group_by !== null &&
+    displayFilters?.layout === "kanban";
   const showOrderBy =
     isDisplayFilterEnabled("order_by") && !isEmpty(layoutDisplayFiltersOptions?.display_filters?.order_by);
   const showDisplayFilters = showGroupBy || showSubGroupBy || showOrderBy;

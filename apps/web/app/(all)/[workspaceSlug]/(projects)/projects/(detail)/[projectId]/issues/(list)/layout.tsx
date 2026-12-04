@@ -8,6 +8,7 @@
 import { Outlet } from "react-router";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
+import { IssuesGroupToolbar } from "@/components/issues/group-toolbar";
 import { IssuesViewsBar } from "@/components/issues/views-bar";
 import { ProjectIssuesHeader } from "./header";
 import { ProjectIssuesMobileHeader } from "./mobile-header";
@@ -17,6 +18,7 @@ export default function ProjectIssuesLayout() {
     <>
       <AppHeader header={<ProjectIssuesHeader />} mobileHeader={<ProjectIssuesMobileHeader />} />
       <IssuesViewsBar />
+      <IssuesGroupToolbar />
       <ContentWrapper>
         <Outlet />
       </ContentWrapper>
