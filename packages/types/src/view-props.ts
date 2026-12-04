@@ -201,6 +201,14 @@ export interface IIssueFiltersResponse {
   display_properties: IIssueDisplayProperties;
 }
 
+export interface IProjectViewsBarPreferences {
+  default_view_id?: string | null;
+  autosave?: Record<string, boolean>;
+  base_tab_label?: string;
+  base_tab_pinned?: boolean;
+  base_tab_protected?: boolean;
+}
+
 export interface IProjectUserPropertiesResponse extends IIssueFiltersResponse {
   sort_order: number;
   preferences: {
@@ -208,6 +216,7 @@ export interface IProjectUserPropertiesResponse extends IIssueFiltersResponse {
       block_display: boolean;
     };
     navigation: IProjectMemberNavigationPreferences;
+    views_bar?: IProjectViewsBarPreferences;
   };
 }
 

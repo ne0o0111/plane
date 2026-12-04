@@ -41,9 +41,14 @@ function ProjectViewIssuesPage({ params }: Route.ComponentProps) {
         description="The view you are looking for does not exist or you don't have permission to view it."
         actions={[
           {
-            label: "View other views",
+            label: project?.issue_views_view ? "View other views" : "Back to Tasks",
             variant: "primary",
-            onClick: () => router.push(`/${workspaceSlug}/projects/${projectId}/views`),
+            onClick: () =>
+              router.push(
+                project?.issue_views_view
+                  ? `/${workspaceSlug}/projects/${projectId}/views`
+                  : `/${workspaceSlug}/projects/${projectId}/issues`
+              ),
           },
         ]}
       />

@@ -95,7 +95,7 @@ class WorkspaceViewViewSet(BaseViewSet):
         with transaction.atomic():
             workspace_view = IssueView.objects.select_for_update().get(pk=pk, workspace__slug=slug)
 
-            if workspace_view.is_locked:
+            if workspace_view.is_locked and request.data.get("is_locked") is not False:
                 return Response({"error": "view is locked"}, status=status.HTTP_400_BAD_REQUEST)
 
             # Only update the view if owner is updating
@@ -324,7 +324,7 @@ class IssueViewViewSet(BaseViewSet):
             .select_related("project")
             .select_related("workspace")
             .annotate(is_favorite=Exists(subquery))
-            .order_by("-is_favorite", "name")
+            .order_by("-is_favorite", "sort_order", "created_at")
             .distinct()
         )
 
@@ -382,20 +382,36 @@ class IssueViewViewSet(BaseViewSet):
         )
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @allow_permission(allowed_roles=[], creator=True, model=IssueView)
+    @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER], creator=True, model=IssueView)
     def partial_update(self, request, slug, project_id, pk):
         with transaction.atomic():
             issue_view = IssueView.objects.select_for_update().get(pk=pk, workspace__slug=slug, project_id=project_id)
 
-            if issue_view.is_locked:
-                return Response({"error": "view is locked"}, status=status.HTTP_400_BAD_REQUEST)
+            is_owner = issue_view.owned_by_id == request.user.id
+            is_admin = ProjectMember.objects.filter(
+                workspace__slug=slug,
+                project_id=project_id,
+                member=request.user,
+                role=ROLE.ADMIN.value,
+                is_active=True,
+            ).exists()
 
-            # Only update the view if owner is updating
-            if issue_view.owned_by_id != request.user.id:
+            # Private views can only be updated by their owner
+            if issue_view.access == 0 and not is_owner:
                 return Response(
                     {"error": "Only the owner of the view can update the view"},
-                    status=status.HTTP_400_BAD_REQUEST,
+                    status=status.HTTP_403_FORBIDDEN,
                 )
+
+            # Only owner or project admin can change view lock or access
+            if ("is_locked" in request.data or "access" in request.data) and not (is_owner or is_admin):
+                return Response(
+                    {"error": "Only the owner or admin can change view lock or access"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            if issue_view.is_locked and request.data.get("is_locked") is not False:
+                return Response({"error": "view is locked"}, status=status.HTTP_400_BAD_REQUEST)
 
             serializer = IssueViewSerializer(issue_view, data=request.data, partial=True)
 

@@ -27,6 +27,7 @@ export type TLogoProps = {
     color?: string;
     background_color?: string;
   };
+  pinned?: boolean;
 };
 
 export type TNameDescriptionLoader = "submitting" | "submitted" | "saved";

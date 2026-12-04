@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { set } from "lodash-es";
+import { orderBy, set } from "lodash-es";
 import { observable, action, makeObservable, runInAction, computed } from "mobx";
 import { computedFn } from "mobx-utils";
 // types
@@ -24,12 +24,16 @@ export interface IProjectViewStore {
   // observables
   viewMap: Record<string, IProjectView>;
   filters: TViewFilters;
+  lastActiveViewMap: Record<string, string>;
   // computed
   projectViewIds: string[] | null;
   // computed actions
   getProjectViews: (projectId: string) => IProjectView[] | undefined;
+  getOrderedProjectViews: (projectId: string) => IProjectView[];
   getFilteredProjectViews: (projectId: string) => IProjectView[] | undefined;
   getViewById: (viewId: string) => IProjectView;
+  getLastActiveView: (projectId: string) => string | undefined;
+  setLastActiveView: (projectId: string, tabId: string) => void;
   // fetch actions
   fetchViews: (workspaceSlug: string, projectId: string) => Promise<undefined | IProjectView[]>;
   fetchViewDetails: (workspaceSlug: string, projectId: string, viewId: string) => Promise<IProjectView>;
@@ -49,13 +53,18 @@ export interface IProjectViewStore {
   removeViewFromFavorites: (workspaceSlug: string, projectId: string, viewId: string) => Promise<any>;
 }
 
+const LAST_ACTIVE_VIEW_STORAGE_PREFIX = "plane_views_bar_active_";
+
 export class ProjectViewStore implements IProjectViewStore {
   // observables
   loader: boolean = false;
   viewMap: Record<string, IProjectView> = {};
   //loaders
   fetchedMap: Record<string, boolean> = {};
+  private inFlightViewsFetch: Record<string, Promise<IProjectView[] | undefined>> = {};
+  private inFlightViewDetailsFetch: Record<string, Promise<IProjectView>> = {};
   filters: TViewFilters = { searchQuery: "", sortBy: "desc", sortKey: "updated_at" };
+  lastActiveViewMap: Record<string, string> = {};
   // root store
   rootStore;
   // services
@@ -68,6 +77,7 @@ export class ProjectViewStore implements IProjectViewStore {
       viewMap: observable,
       fetchedMap: observable,
       filters: observable,
+      lastActiveViewMap: observable,
       // computed
       projectViewIds: computed,
       // fetch actions
@@ -80,6 +90,7 @@ export class ProjectViewStore implements IProjectViewStore {
       // actions
       updateFilters: action,
       clearAllFilters: action,
+      setLastActiveView: action,
       // favorites actions
       addViewToFavorites: action,
       removeViewFromFavorites: action,
@@ -113,6 +124,43 @@ export class ProjectViewStore implements IProjectViewStore {
 
     return filteredViews ?? undefined;
   });
+
+  /**
+   * Returns views for the project in deterministic tab order (sort_order, then created_at)
+   */
+  getOrderedProjectViews = computedFn((projectId: string): IProjectView[] => {
+    const viewsList = Object.values(this.viewMap ?? {}).filter((view) => view?.project === projectId);
+    return orderBy(
+      viewsList,
+      [
+        (view) => view.sort_order ?? Number.MAX_SAFE_INTEGER,
+        (view) => (view.created_at ? new Date(view.created_at).getTime() : 0),
+      ],
+      ["asc", "asc"]
+    );
+  });
+
+  getLastActiveView = (projectId: string): string | undefined => {
+    const inMemory = this.lastActiveViewMap[projectId];
+    if (inMemory) return inMemory;
+    if (typeof window === "undefined") return undefined;
+    try {
+      return window.localStorage.getItem(`${LAST_ACTIVE_VIEW_STORAGE_PREFIX}${projectId}`) || undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  setLastActiveView = (projectId: string, tabId: string) => {
+    set(this.lastActiveViewMap, [projectId], tabId);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(`${LAST_ACTIVE_VIEW_STORAGE_PREFIX}${projectId}`, tabId);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
   /**
    * returns viewsIds of issues
    */
@@ -162,11 +210,23 @@ export class ProjectViewStore implements IProjectViewStore {
    * @param projectId
    * @returns Promise<IProjectView[]>
    */
-  fetchViews = async (workspaceSlug: string, projectId: string) => {
-    try {
-      this.loader = true;
-      await this.viewService.getViews(workspaceSlug, projectId).then((response) => {
+  fetchViews = async (workspaceSlug: string, projectId: string): Promise<undefined | IProjectView[]> => {
+    const existingRequest = this.inFlightViewsFetch[projectId];
+    if (existingRequest !== undefined) return existingRequest;
+
+    const request = (async () => {
+      try {
         runInAction(() => {
+          this.loader = true;
+        });
+        const response = await this.viewService.getViews(workspaceSlug, projectId);
+        const incomingIds = new Set(response.map((view) => view.id));
+        runInAction(() => {
+          Object.keys(this.viewMap).forEach((existingId) => {
+            if (this.viewMap[existingId]?.project === projectId && !incomingIds.has(existingId)) {
+              delete this.viewMap[existingId];
+            }
+          });
           response.forEach((view) => {
             set(this.viewMap, [view.id], view);
           });
@@ -174,11 +234,18 @@ export class ProjectViewStore implements IProjectViewStore {
           this.loader = false;
         });
         return response;
-      });
-    } catch (_error) {
-      this.loader = false;
-      return undefined;
-    }
+      } catch {
+        runInAction(() => {
+          this.loader = false;
+        });
+        return undefined;
+      } finally {
+        delete this.inFlightViewsFetch[projectId];
+      }
+    })();
+
+    this.inFlightViewsFetch[projectId] = request;
+    return request;
   };
 
   /**
@@ -188,13 +255,25 @@ export class ProjectViewStore implements IProjectViewStore {
    * @param viewId
    * @returns Promise<IProjectView>
    */
-  fetchViewDetails = async (workspaceSlug: string, projectId: string, viewId: string): Promise<IProjectView> =>
-    await this.viewService.getViewDetails(workspaceSlug, projectId, viewId).then((response) => {
-      runInAction(() => {
-        set(this.viewMap, [viewId], response);
+  fetchViewDetails = async (workspaceSlug: string, projectId: string, viewId: string): Promise<IProjectView> => {
+    const existingRequest = this.inFlightViewDetailsFetch[viewId];
+    if (existingRequest !== undefined) return existingRequest;
+
+    const request = this.viewService
+      .getViewDetails(workspaceSlug, projectId, viewId)
+      .then((response) => {
+        runInAction(() => {
+          set(this.viewMap, [viewId], response);
+        });
+        return response;
+      })
+      .finally(() => {
+        delete this.inFlightViewDetailsFetch[viewId];
       });
-      return response;
-    });
+
+    this.inFlightViewDetailsFetch[viewId] = request;
+    return request;
+  };
 
   /**
    * Creates a new view for a specific project and adds it to the store
@@ -233,9 +312,24 @@ export class ProjectViewStore implements IProjectViewStore {
       set(this.viewMap, [viewId], { ...currentView, ...data });
     });
 
-    const response = await this.viewService.patchView(workspaceSlug, projectId, viewId, data);
-
-    return response;
+    try {
+      const response = await this.viewService.patchView(workspaceSlug, projectId, viewId, data);
+      runInAction(() => {
+        set(this.viewMap, [viewId], {
+          ...currentView,
+          ...response,
+          is_favorite: response?.is_favorite ?? currentView?.is_favorite ?? false,
+        });
+      });
+      return response;
+    } catch (error) {
+      if (currentView) {
+        runInAction(() => {
+          set(this.viewMap, [viewId], currentView);
+        });
+      }
+      throw error;
+    }
   }
 
   /**
@@ -246,11 +340,20 @@ export class ProjectViewStore implements IProjectViewStore {
    * @returns
    */
   deleteView = async (workspaceSlug: string, projectId: string, viewId: string): Promise<any> => {
-    await this.viewService.deleteView(workspaceSlug, projectId, viewId).then(() => {
-      runInAction(() => {
-        delete this.viewMap[viewId];
-        if (this.rootStore.favorite.entityMap[viewId]) this.rootStore.favorite.removeFavoriteFromStore(viewId);
-      });
+    await this.viewService.deleteView(workspaceSlug, projectId, viewId);
+    runInAction(() => {
+      delete this.viewMap[viewId];
+      if (this.lastActiveViewMap[projectId] === viewId) {
+        delete this.lastActiveViewMap[projectId];
+        if (typeof window !== "undefined") {
+          try {
+            window.localStorage.removeItem(`${LAST_ACTIVE_VIEW_STORAGE_PREFIX}${projectId}`);
+          } catch {
+            // ignore storage errors
+          }
+        }
+      }
+      if (this.rootStore.favorite.entityMap[viewId]) this.rootStore.favorite.removeFavoriteFromStore(viewId);
     });
   };
 

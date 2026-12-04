@@ -350,7 +350,7 @@ const SpaceProjectItem = observer(function SpaceProjectItem({
   projectId: string;
   workspaceSlug: string;
   index: number;
-  indentLevel?: number;
+  indentLevel?: 0 | 1;
   showRail?: boolean;
   autoExpandOnRoute?: boolean;
 }) {
@@ -436,7 +436,8 @@ const SpaceProjectItem = observer(function SpaceProjectItem({
   );
 
   const onProjectPath = pathname.includes(`/projects/${projectId}`);
-  const onNavChild = navItems.some((item) => pathname.includes(item.href));
+  const isOnTaskViewTab = Boolean(pathname.match(new RegExp(`/projects/${projectId}/views/[^/]+`)));
+  const onNavChild = navItems.some((item) => pathname.includes(item.href)) || isOnTaskViewTab;
   const isActive = onProjectPath && !onNavChild;
   const count = getProjectAnalyticsCountById(projectId)?.total_issues;
   const iconColor = isActive || isOpen ? TEXT_DARK : LIST_ICON_COLORS[index % LIST_ICON_COLORS.length];
@@ -503,11 +504,16 @@ const SpaceProjectItem = observer(function SpaceProjectItem({
       />
       {isOpen
         ? navItems.map((item) => {
-            const active = pathname.includes(item.href);
+            const active =
+              item.key === "work_items"
+                ? pathname.includes(item.href) || isOnTaskViewTab
+                : item.key === "views"
+                  ? pathname.includes(item.href) && !isOnTaskViewTab
+                  : pathname.includes(item.href);
             return (
               <Row
                 key={item.key}
-                indentLevel={indentLevel + 1}
+                indentLevel={(indentLevel + 1) as 1 | 2}
                 showRail={showRail}
                 active={active}
                 icon={<NavGlyph icon={item.icon} active={active} />}

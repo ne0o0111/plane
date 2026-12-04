@@ -9,7 +9,7 @@ import { action, computed, makeObservable, observable, runInAction } from "mobx"
 // base class
 import { computedFn } from "mobx-utils";
 import type { TSupportedFilterTypeForUpdate } from "@plane/constants";
-import { EIssueFilterType } from "@plane/constants";
+import { EIssueFilterType, EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import type {
   IIssueDisplayFilterOptions,
   IIssueDisplayProperties,
@@ -21,7 +21,7 @@ import type {
   TWorkItemFilterExpression,
   TSupportedFilterForUpdate,
 } from "@plane/types";
-import { EIssuesStoreType } from "@plane/types";
+import { EIssuesStoreType, EViewAccess } from "@plane/types";
 import { handleIssueQueryParamsByLayout } from "@plane/utils";
 // services
 import { ViewService } from "@/services/view.service";
@@ -175,13 +175,42 @@ export class ProjectViewIssuesFilter extends IssueFilterHelperStore implements I
 
   fetchFilters = async (workspaceSlug: string, projectId: string, viewId: string) => {
     try {
-      const viewDetails = await this.issueFilterService.getViewDetails(workspaceSlug, projectId, viewId);
+      const cachedView = this.rootIssueStore.rootStore.projectView.getViewById(viewId);
+      if (cachedView && isEmpty(this.filters[viewId])) {
+        this.mutateFilters(workspaceSlug, viewId, cachedView);
+      }
+      const viewDetails = await this.rootIssueStore.rootStore.projectView.fetchViewDetails(
+        workspaceSlug,
+        projectId,
+        viewId
+      );
       this.mutateFilters(workspaceSlug, viewId, viewDetails);
     } catch (error) {
       console.log("error while fetching project view filters", error);
       throw error;
     }
   };
+
+  private shouldAutosave(workspaceSlug: string, projectId: string, viewId: string): boolean {
+    const view = this.rootIssueStore.rootStore.projectView.getViewById(viewId);
+    if (!view || view.is_locked) return false;
+    const currentUserId = this.rootIssueStore.currentUserId;
+    if (!currentUserId) return false;
+    const isOwner = view.owned_by === currentUserId;
+    if (view.access === EViewAccess.PRIVATE && !isOwner) return false;
+    if (!isOwner) {
+      const canCollaborate = this.rootIssueStore.rootStore.user.permission.allowPermissions(
+        [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        EUserPermissionsLevel.PROJECT,
+        workspaceSlug,
+        projectId
+      );
+      if (!canCollaborate) return false;
+    }
+    const userProps = this.rootIssueStore.rootStore.memberRoot.project.getProjectUserProperties(projectId);
+    const autosavePref = userProps?.preferences?.views_bar?.autosave?.[viewId];
+    return autosavePref !== false;
+  }
 
   /**
    * NOTE: This method is designed as a fallback function for the task filter store.
@@ -205,6 +234,14 @@ export class ProjectViewIssuesFilter extends IssueFilterHelperStore implements I
         viewId,
         "mutation"
       );
+
+      if (this.shouldAutosave(workspaceSlug, projectId, viewId)) {
+        void this.rootIssueStore.rootStore.projectView
+          .updateView(workspaceSlug, projectId, viewId, {
+            rich_filters: filters,
+          })
+          .catch(() => {});
+      }
     } catch (error) {
       console.log("error while updating rich filters", error);
       throw error;
@@ -275,6 +312,14 @@ export class ProjectViewIssuesFilter extends IssueFilterHelperStore implements I
             );
           }
 
+          if (this.shouldAutosave(workspaceSlug, projectId, viewId)) {
+            void this.rootIssueStore.rootStore.projectView
+              .updateView(workspaceSlug, projectId, viewId, {
+                display_filters: _filters.displayFilters,
+              })
+              .catch(() => {});
+          }
+
           break;
         }
         case EIssueFilterType.DISPLAY_PROPERTIES: {
@@ -290,6 +335,14 @@ export class ProjectViewIssuesFilter extends IssueFilterHelperStore implements I
               );
             });
           });
+
+          if (this.shouldAutosave(workspaceSlug, projectId, viewId)) {
+            void this.rootIssueStore.rootStore.projectView
+              .updateView(workspaceSlug, projectId, viewId, {
+                display_properties: _filters.displayProperties,
+              })
+              .catch(() => {});
+          }
 
           break;
         }

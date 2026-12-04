@@ -35,6 +35,7 @@ export const CreateUpdateProjectViewModal = observer(function CreateUpdateProjec
   // store hooks
   const { createView, updateView } = useProjectView();
   const {
+    issues: { fetchIssuesWithExistingPagination },
     issuesFilter: { mutateFilters },
   } = useIssues(EIssuesStoreType.PROJECT_VIEW);
   const { resetExpression } = useWorkItemFilters();
@@ -67,6 +68,7 @@ export const CreateUpdateProjectViewModal = observer(function CreateUpdateProjec
       const viewDetails = await updateView(workspaceSlug, projectId, data?.id as string, payload);
       mutateFilters(workspaceSlug, viewDetails.id, viewDetails);
       resetExpression(EIssuesStoreType.PROJECT_VIEW, viewDetails.id, viewDetails.rich_filters);
+      void fetchIssuesWithExistingPagination(workspaceSlug, projectId, viewDetails.id, "mutation");
       handleClose();
     } catch (_error) {
       setToast({

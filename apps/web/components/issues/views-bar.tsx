@@ -6,22 +6,32 @@
 
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cloneDeep } from "lodash-es";
 import { observer } from "mobx-react";
-import { useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 // plane imports
-import { EIssueFilterType } from "@plane/constants";
-import { EIssueLayoutTypes, EIssuesStoreType } from "@plane/types";
+import { setToast } from "@plane/blocks/toast";
+import { EIssueFilterType, EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
+import type { IProjectView, IProjectViewsBarPreferences } from "@plane/types";
+import { EIssueLayoutTypes, EIssuesStoreType, EViewAccess } from "@plane/types";
+import { copyUrlToClipboard, getComputedDisplayFilters, getComputedDisplayProperties } from "@plane/utils";
 // components
 import { AddViewMenu } from "@/components/issues/add-view-menu";
+import type { TViewOptionsPermissions, TViewOptionsState } from "@/components/issues/view-options-menu";
 import { ViewOptionsMenu } from "@/components/issues/view-options-menu";
+import { CreateUpdateProjectViewModal } from "@/components/views/modal";
 // hooks
 import { useIssues } from "@/hooks/store/use-issues";
+import { useMember } from "@/hooks/store/use-member";
+import { useProjectView } from "@/hooks/store/use-project-view";
+import { useUser, useUserPermissions } from "@/hooks/store/user";
 
 /**
- * Views tab strip — Figma `cu3-data-view-list` (8005:259).
- * Default tab is Board (kanban). + View adds List / Board / Calendar / Table / Timeline tabs
- * and switches the issue layout to match.
+ * Views tab strip — ClickUp-style persistent project views bar.
+ * Base tab is Board (kanban) on `/projects/:projectId/issues/`.
+ * `+ View` creates persisted `IssueView` records on `/projects/:projectId/views/:viewId/`
+ * so views remain across navigation, reloads, and sessions.
  */
 
 const FONT = "Roboto, Helvetica, Arial, sans-serif";
@@ -42,6 +52,14 @@ const VIEW_TYPE_TO_LAYOUT: Record<TWorkingViewType, EIssueLayoutTypes> = {
   timeline: EIssueLayoutTypes.GANTT,
 };
 
+const LAYOUT_TO_VIEW_TYPE: Record<EIssueLayoutTypes, TWorkingViewType> = {
+  [EIssueLayoutTypes.LIST]: "list",
+  [EIssueLayoutTypes.KANBAN]: "board",
+  [EIssueLayoutTypes.CALENDAR]: "calendar",
+  [EIssueLayoutTypes.SPREADSHEET]: "table",
+  [EIssueLayoutTypes.GANTT]: "timeline",
+};
+
 const VIEW_TYPE_LABELS: Record<TWorkingViewType, string> = {
   list: "List",
   board: "Board",
@@ -58,19 +76,45 @@ const VIEW_TYPE_ICON_SRC: Record<TWorkingViewType, string> = {
   timeline: "/icons/views/view-timeline.svg",
 };
 
+function layoutToViewType(layout: string | null | undefined): TWorkingViewType {
+  if (!layout) return "list";
+  if (layout in LAYOUT_TO_VIEW_TYPE) {
+    return LAYOUT_TO_VIEW_TYPE[layout as EIssueLayoutTypes];
+  }
+  return "list";
+}
+
 function isWorkingViewType(id: string): id is TWorkingViewType {
   return (WORKING_VIEW_TYPES as readonly string[]).includes(id);
+}
+
+function getUniqueViewName(baseLabel: string, existingNames: string[]): string {
+  const taken = new Set(existingNames.map((name) => name.trim().toLowerCase()));
+  if (!taken.has(baseLabel.toLowerCase())) return baseLabel;
+  let suffix = 2;
+  while (taken.has(`${baseLabel} ${suffix}`.toLowerCase())) {
+    suffix += 1;
+  }
+  return `${baseLabel} ${suffix}`;
 }
 
 type TViewTab = {
   id: string;
   label: string;
   viewType: TWorkingViewType;
+  pinned: boolean;
+  isPrivate: boolean;
+  isLocked: boolean;
+  isBase: boolean;
+  view?: IProjectView;
 };
 
 const DEFAULT_BOARD_TAB_ID = "board-default";
+const EMPTY_PROJECT_VIEWS: IProjectView[] = [];
 
-const INITIAL_TABS: TViewTab[] = [{ id: DEFAULT_BOARD_TAB_ID, label: "Board", viewType: "board" }];
+type TLocationState = {
+  fromViewsBar?: boolean;
+} | null;
 
 function ViewIcon({ viewType }: { viewType: TWorkingViewType }) {
   return (
@@ -79,56 +123,221 @@ function ViewIcon({ viewType }: { viewType: TWorkingViewType }) {
     </span>
   );
 }
+
 export const IssuesViewsBar = observer(function IssuesViewsBar() {
   const { workspaceSlug, projectId, viewId } = useParams();
-  const storeType = viewId ? EIssuesStoreType.PROJECT_VIEW : EIssuesStoreType.PROJECT;
-  const {
-    issuesFilter: { issueFilters, updateFilters },
-  } = useIssues(storeType);
+  const navigate = useNavigate();
+  const location = useLocation();
 
-  const [activeId, setActiveId] = useState(DEFAULT_BOARD_TAB_ID);
-  const [tabs, setTabs] = useState<TViewTab[]>(INITIAL_TABS);
+  const {
+    issuesFilter: { issueFilters: projectIssueFilters, updateFilters: updateProjectFilters },
+  } = useIssues(EIssuesStoreType.PROJECT);
+  const {
+    issuesFilter: { getIssueFilters: getProjectViewIssueFilters },
+  } = useIssues(EIssuesStoreType.PROJECT_VIEW);
+
+  const {
+    fetchedMap,
+    fetchViews,
+    getOrderedProjectViews,
+    getViewById,
+    createView,
+    updateView,
+    deleteView,
+    getLastActiveView,
+    setLastActiveView,
+  } = useProjectView();
+
+  const {
+    project: { getProjectUserProperties, fetchProjectUserProperties, updateProjectUserProperties },
+  } = useMember();
+  const { data: currentUser } = useUser();
+  const { allowPermissions } = useUserPermissions();
+
   const [addViewOpen, setAddViewOpen] = useState(false);
+  const [isCreatingView, setIsCreatingView] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [optionsTabId, setOptionsTabId] = useState<string | null>(null);
+  const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [customizeModalViewId, setCustomizeModalViewId] = useState<string | null>(null);
+
   const addViewRef = useRef<HTMLButtonElement>(null);
-  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const tabRefs = useRef<Record<string, HTMLElement | null>>({});
   const optionsAnchorRef = useRef<HTMLElement | null>(null);
-  const didApplyDefaultLayout = useRef(false);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const isCommittingRenameRef = useRef(false);
+  const appliedDefaultBoardProjectRef = useRef<string | null>(null);
+  const resolvedEntryProjectRef = useRef<string | null>(null);
 
-  const currentLayout = issueFilters?.displayFilters?.layout;
+  const slug = workspaceSlug?.toString() ?? "";
+  const pid = projectId?.toString() ?? "";
+  const currentViewId = viewId?.toString();
+  const activeId = currentViewId ?? DEFAULT_BOARD_TAB_ID;
 
-  const applyLayout = useCallback(
-    (viewType: TWorkingViewType) => {
-      if (!workspaceSlug || !projectId) return;
-      const layout = VIEW_TYPE_TO_LAYOUT[viewType];
-      // Same layout → skip updateFilters (it clears issues + hits the API)
-      if (currentLayout === layout) return;
-      if (viewId) {
-        updateFilters(
-          workspaceSlug.toString(),
-          projectId.toString(),
-          EIssueFilterType.DISPLAY_FILTERS,
-          { layout },
-          viewId.toString()
-        );
-      } else {
-        updateFilters(workspaceSlug.toString(), projectId.toString(), EIssueFilterType.DISPLAY_FILTERS, { layout });
-      }
-    },
-    [workspaceSlug, projectId, viewId, updateFilters, currentLayout]
-  );
+  const userProps = pid ? getProjectUserProperties(pid) : null;
+  const viewsBarPrefs = userProps?.preferences?.views_bar;
+  const projectViews = pid ? getOrderedProjectViews(pid) : EMPTY_PROJECT_VIEWS;
+  const viewsLoaded = pid ? Boolean(fetchedMap[pid]) : false;
 
-  // Default tab is Board → switch to kanban once filters are loaded
+  // Ensure views & user preferences are fetched if entering directly
   useEffect(() => {
-    if (didApplyDefaultLayout.current) return;
-    if (!workspaceSlug || !projectId) return;
-    if (!issueFilters?.displayFilters) return;
-    didApplyDefaultLayout.current = true;
-    if (issueFilters.displayFilters.layout !== EIssueLayoutTypes.KANBAN) {
-      applyLayout("board");
+    if (!slug || !pid) return;
+    if (!fetchedMap[pid]) {
+      void fetchViews(slug, pid);
     }
-  }, [workspaceSlug, projectId, issueFilters?.displayFilters, applyLayout]);
+    if (currentUser?.id && !userProps) {
+      void fetchProjectUserProperties(slug, pid);
+    }
+  }, [slug, pid, fetchedMap, fetchViews, currentUser?.id, userProps, fetchProjectUserProperties]);
+
+  // Reset transient UI popovers when switching projects
+  useEffect(() => {
+    setAddViewOpen(false);
+    setOptionsOpen(false);
+    setOptionsTabId(null);
+    setRenamingTabId(null);
+    setCustomizeModalViewId(null);
+  }, [pid]);
+
+  // Focus inline rename input when activated
+  useEffect(() => {
+    if (!renamingTabId) return;
+    const frame = requestAnimationFrame(() => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [renamingTabId]);
+
+  const tabs: TViewTab[] = useMemo(() => {
+    const baseTab: TViewTab = {
+      id: DEFAULT_BOARD_TAB_ID,
+      label: viewsBarPrefs?.base_tab_label?.trim() || "Board",
+      viewType: "board",
+      pinned: Boolean(viewsBarPrefs?.base_tab_pinned),
+      isPrivate: false,
+      isLocked: Boolean(viewsBarPrefs?.base_tab_protected),
+      isBase: true,
+    };
+
+    const savedTabs: TViewTab[] = projectViews.map((view) => {
+      const viewType = layoutToViewType(view.display_filters?.layout);
+      return {
+        id: view.id,
+        label: view.name?.trim() || VIEW_TYPE_LABELS[viewType],
+        viewType,
+        pinned: Boolean(view.logo_props?.pinned),
+        isPrivate: view.access === EViewAccess.PRIVATE,
+        isLocked: Boolean(view.is_locked),
+        isBase: false,
+        view,
+      };
+    });
+
+    const combined = [baseTab, ...savedTabs];
+    const pinnedTabs = combined.filter((t) => t.pinned);
+    const unpinnedTabs = combined.filter((t) => !t.pinned);
+    return [...pinnedTabs, ...unpinnedTabs];
+  }, [projectViews, viewsBarPrefs?.base_tab_label, viewsBarPrefs?.base_tab_pinned, viewsBarPrefs?.base_tab_protected]);
+
+  // Track active view when directly on `/views/:viewId`
+  useEffect(() => {
+    if (!pid || !currentViewId) return;
+    setLastActiveView(pid, currentViewId);
+  }, [pid, currentViewId, setLastActiveView]);
+
+  // Reset entry-redirect guard when leaving `/issues` or switching project
+  useEffect(() => {
+    if (currentViewId) {
+      resolvedEntryProjectRef.current = pid;
+    }
+  }, [currentViewId, pid]);
+
+  const explicitBoardNavigation = Boolean((location.state as TLocationState)?.fromViewsBar);
+
+  const pendingRedirectViewId = useMemo(() => {
+    if (!slug || !pid || currentViewId || explicitBoardNavigation) return undefined;
+    if (!viewsLoaded || !currentUser?.id || !userProps) return undefined;
+    const configuredDefault = viewsBarPrefs?.default_view_id;
+    const candidateId =
+      configuredDefault !== undefined && configuredDefault !== null ? configuredDefault : getLastActiveView(pid);
+    if (!candidateId || candidateId === DEFAULT_BOARD_TAB_ID) return undefined;
+    return projectViews.some((v) => v.id === candidateId) ? candidateId : undefined;
+  }, [
+    slug,
+    pid,
+    currentViewId,
+    explicitBoardNavigation,
+    viewsLoaded,
+    currentUser?.id,
+    userProps,
+    viewsBarPrefs?.default_view_id,
+    getLastActiveView,
+    projectViews,
+  ]);
+
+  const displayedActiveId = pendingRedirectViewId ?? activeId;
+
+  // When entering `/projects/:projectId/issues/` from sidebar/outside, restore Default View or last active view tab
+  useEffect(() => {
+    if (!slug || !pid || currentViewId) return;
+    if (explicitBoardNavigation) {
+      resolvedEntryProjectRef.current = pid;
+      return;
+    }
+    if (resolvedEntryProjectRef.current === pid) return;
+    if (!viewsLoaded || !currentUser?.id || !userProps) return;
+
+    resolvedEntryProjectRef.current = pid;
+
+    if (pendingRedirectViewId) {
+      navigate(`/${slug}/projects/${pid}/views/${pendingRedirectViewId}/`, { replace: true });
+    }
+  }, [
+    slug,
+    pid,
+    currentViewId,
+    explicitBoardNavigation,
+    viewsLoaded,
+    currentUser?.id,
+    userProps,
+    pendingRedirectViewId,
+    navigate,
+  ]);
+
+  // Base Board tab (`/issues` without `viewId`) defaults its layout to Kanban
+  useEffect(() => {
+    if (!slug || !pid || currentViewId || pendingRedirectViewId) return;
+    if (appliedDefaultBoardProjectRef.current === pid) return;
+    if (!projectIssueFilters?.displayFilters) return;
+    appliedDefaultBoardProjectRef.current = pid;
+    if (projectIssueFilters.displayFilters.layout !== EIssueLayoutTypes.KANBAN) {
+      void updateProjectFilters(slug, pid, EIssueFilterType.DISPLAY_FILTERS, {
+        layout: EIssueLayoutTypes.KANBAN,
+      });
+    }
+  }, [slug, pid, currentViewId, pendingRedirectViewId, projectIssueFilters?.displayFilters, updateProjectFilters]);
+
+  const updateViewsBarPreferences = useCallback(
+    async (patch: Partial<IProjectViewsBarPreferences>) => {
+      if (!slug || !pid) return;
+      const existingPrefs = userProps?.preferences;
+      const nextViewsBar: IProjectViewsBarPreferences = {
+        ...existingPrefs?.views_bar,
+        ...patch,
+      };
+      await updateProjectUserProperties(slug, pid, {
+        preferences: {
+          pages: existingPrefs?.pages || { block_display: true },
+          navigation: existingPrefs?.navigation || { default_tab: "work_items", hide_in_more_menu: [] },
+          ...existingPrefs,
+          views_bar: nextViewsBar,
+        },
+      });
+    },
+    [slug, pid, userProps?.preferences, updateProjectUserProperties]
+  );
 
   const closeOptions = useCallback(() => {
     setOptionsOpen(false);
@@ -137,7 +346,8 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
   }, []);
 
   const handleSelectTab = (tab: TViewTab) => {
-    // Active tab click → open view options popover (pattern)
+    if (renamingTabId === tab.id) return;
+
     if (activeId === tab.id) {
       setAddViewOpen(false);
       if (optionsOpen && optionsTabId === tab.id) {
@@ -149,32 +359,249 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
       setOptionsOpen(true);
       return;
     }
+
     closeOptions();
-    setActiveId(tab.id);
-    applyLayout(tab.viewType);
+    setAddViewOpen(false);
+    if (!slug || !pid) return;
+
+    if (tab.isBase) {
+      setLastActiveView(pid, DEFAULT_BOARD_TAB_ID);
+      navigate(`/${slug}/projects/${pid}/issues/`, { state: { fromViewsBar: true } });
+    } else {
+      setLastActiveView(pid, tab.id);
+      navigate(`/${slug}/projects/${pid}/views/${tab.id}/`);
+    }
+  };
+
+  const handleAddView = async (viewTypeId: string) => {
+    if (!isWorkingViewType(viewTypeId) || !slug || !pid || isCreatingView) {
+      setAddViewOpen(false);
+      return;
+    }
+
+    const baseLabel = VIEW_TYPE_LABELS[viewTypeId];
+    const name = getUniqueViewName(
+      baseLabel,
+      tabs.map((t) => t.label)
+    );
+    const layout = VIEW_TYPE_TO_LAYOUT[viewTypeId];
+    const displayFilters = getComputedDisplayFilters({
+      layout,
+      ...(layout === EIssueLayoutTypes.KANBAN ? { group_by: "state" } : {}),
+    });
+
+    setIsCreatingView(true);
+    setAddViewOpen(false);
+    try {
+      const created = await createView(slug, pid, {
+        name,
+        description: "",
+        access: EViewAccess.PUBLIC,
+        display_filters: displayFilters,
+        display_properties: getComputedDisplayProperties(),
+        rich_filters: {},
+      });
+      setLastActiveView(pid, created.id);
+      navigate(`/${slug}/projects/${pid}/views/${created.id}/`);
+    } catch {
+      setToast({
+        type: "error",
+        title: "Error!",
+        message: "Could not create view. Please try again.",
+      });
+    } finally {
+      setIsCreatingView(false);
+    }
+  };
+
+  const commitRename = async (tab: TViewTab) => {
+    if (isCommittingRenameRef.current) return;
+    isCommittingRenameRef.current = true;
+    const trimmed = renameDraft.trim();
+    setRenamingTabId(null);
+    try {
+      if (!trimmed || trimmed === tab.label || !slug || !pid) return;
+      if (tab.isBase) {
+        await updateViewsBarPreferences({ base_tab_label: trimmed });
+      } else if (tab.view) {
+        await updateView(slug, pid, tab.id, { name: trimmed });
+      }
+    } catch {
+      setToast({
+        type: "error",
+        title: "Error!",
+        message: "Could not rename view.",
+      });
+    } finally {
+      isCommittingRenameRef.current = false;
+    }
   };
 
   const optionsTab = tabs.find((t) => t.id === optionsTabId);
 
-  const handleAddView = (viewTypeId: string) => {
-    if (!isWorkingViewType(viewTypeId)) {
-      setAddViewOpen(false);
-      return;
+  const isAdmin = Boolean(
+    slug && pid && allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.PROJECT, slug, pid)
+  );
+  const isMemberOrAdmin = Boolean(
+    slug &&
+    pid &&
+    allowPermissions([EUserPermissions.ADMIN, EUserPermissions.MEMBER], EUserPermissionsLevel.PROJECT, slug, pid)
+  );
+
+  const optionsState: TViewOptionsState = useMemo(() => {
+    if (!optionsTab) {
+      return {
+        pin: false,
+        privateView: false,
+        protect: false,
+        autosave: true,
+        defaultView: false,
+      };
     }
-    const existing = tabs.find((t) => t.viewType === viewTypeId);
-    if (existing) {
-      if (activeId !== existing.id) setActiveId(existing.id);
-      applyLayout(viewTypeId);
-      setAddViewOpen(false);
-      return;
+    const autosaveMap = viewsBarPrefs?.autosave;
+    const autosave = autosaveMap?.[optionsTab.id] !== false;
+    return {
+      pin: optionsTab.pinned,
+      privateView: optionsTab.isPrivate,
+      protect: optionsTab.isLocked,
+      autosave,
+      defaultView: viewsBarPrefs?.default_view_id === optionsTab.id,
+    };
+  }, [optionsTab, viewsBarPrefs?.autosave, viewsBarPrefs?.default_view_id]);
+
+  const optionsPermissions: TViewOptionsPermissions = useMemo(() => {
+    if (!optionsTab) {
+      return {
+        canRename: false,
+        canCustomize: false,
+        canTogglePin: false,
+        canTogglePrivate: false,
+        canToggleProtect: false,
+        canDuplicate: false,
+        canDelete: false,
+      };
     }
-    const label = VIEW_TYPE_LABELS[viewTypeId];
-    const id = `${viewTypeId}-${Date.now()}`;
-    const next: TViewTab = { id, label, viewType: viewTypeId };
-    setTabs((prev) => [...prev, next]);
-    setActiveId(id);
-    applyLayout(viewTypeId);
-    setAddViewOpen(false);
+    if (optionsTab.isBase) {
+      return {
+        canRename: !optionsTab.isLocked,
+        canCustomize: false,
+        canTogglePin: true,
+        canTogglePrivate: false,
+        canToggleProtect: true,
+        canDuplicate: true,
+        canDelete: false,
+      };
+    }
+    const view = optionsTab.view;
+    const isOwner = Boolean(currentUser?.id && view?.owned_by === currentUser.id);
+    const canEditContent = !optionsTab.isLocked && (optionsTab.isPrivate ? isOwner : isOwner || isMemberOrAdmin);
+    const canManageAccess = isOwner || isAdmin;
+
+    return {
+      canRename: canEditContent,
+      canCustomize: canEditContent,
+      canTogglePin: canEditContent,
+      canTogglePrivate: !optionsTab.isLocked && canManageAccess,
+      canToggleProtect: canManageAccess,
+      canDuplicate: true,
+      canDelete: !optionsTab.isLocked && canManageAccess,
+    };
+  }, [optionsTab, currentUser?.id, isMemberOrAdmin, isAdmin]);
+
+  const handleCopyLink = async () => {
+    if (!optionsTab || !slug || !pid) return;
+    const relativeLink = optionsTab.isBase
+      ? `${slug}/projects/${pid}/issues`
+      : `${slug}/projects/${pid}/views/${optionsTab.id}`;
+    await copyUrlToClipboard(relativeLink);
+    setToast({
+      type: "success",
+      title: "Link copied!",
+      message: "View link copied to clipboard.",
+    });
+  };
+
+  const handleDuplicate = async () => {
+    if (!optionsTab || !slug || !pid) return;
+    const duplicateName = getUniqueViewName(
+      `${optionsTab.label} (copy)`,
+      tabs.map((t) => t.label)
+    );
+    try {
+      const liveViewFilters = optionsTab.isBase ? undefined : getProjectViewIssueFilters(optionsTab.id);
+      const sourceDisplayFilters = optionsTab.isBase
+        ? cloneDeep(
+            projectIssueFilters?.displayFilters ??
+              getComputedDisplayFilters({ layout: EIssueLayoutTypes.KANBAN, group_by: "state" })
+          )
+        : cloneDeep(liveViewFilters?.displayFilters ?? optionsTab.view?.display_filters ?? getComputedDisplayFilters());
+      const sourceDisplayProperties = optionsTab.isBase
+        ? cloneDeep(projectIssueFilters?.displayProperties ?? getComputedDisplayProperties())
+        : cloneDeep(
+            liveViewFilters?.displayProperties ?? optionsTab.view?.display_properties ?? getComputedDisplayProperties()
+          );
+      const sourceRichFilters = optionsTab.isBase
+        ? cloneDeep(projectIssueFilters?.richFilters ?? {})
+        : cloneDeep(liveViewFilters?.richFilters ?? optionsTab.view?.rich_filters ?? {});
+
+      const duplicated = await createView(slug, pid, {
+        name: duplicateName,
+        description: optionsTab.view?.description ?? "",
+        access: optionsTab.isPrivate ? EViewAccess.PRIVATE : EViewAccess.PUBLIC,
+        display_filters: sourceDisplayFilters,
+        display_properties: sourceDisplayProperties,
+        rich_filters: sourceRichFilters,
+      });
+      setLastActiveView(pid, duplicated.id);
+      navigate(`/${slug}/projects/${pid}/views/${duplicated.id}/`);
+      setToast({
+        type: "success",
+        title: "View duplicated",
+        message: `Created "${duplicated.name}".`,
+      });
+    } catch {
+      setToast({
+        type: "error",
+        title: "Error!",
+        message: "Could not duplicate view.",
+      });
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!optionsTab || optionsTab.isBase || !slug || !pid) return;
+    const deletingId = optionsTab.id;
+    const deletingName = optionsTab.label;
+    const currentIndex = tabs.findIndex((t) => t.id === deletingId);
+    const remainingTabs = tabs.filter((t) => t.id !== deletingId);
+    const fallbackTab = remainingTabs[Math.max(0, currentIndex - 1)] ?? remainingTabs[0] ?? undefined;
+
+    try {
+      await deleteView(slug, pid, deletingId);
+      if (viewsBarPrefs?.default_view_id === deletingId) {
+        void updateViewsBarPreferences({ default_view_id: null });
+      }
+      if (activeId === deletingId) {
+        if (!fallbackTab || fallbackTab.isBase) {
+          setLastActiveView(pid, DEFAULT_BOARD_TAB_ID);
+          navigate(`/${slug}/projects/${pid}/issues/`, { replace: true, state: { fromViewsBar: true } });
+        } else {
+          setLastActiveView(pid, fallbackTab.id);
+          navigate(`/${slug}/projects/${pid}/views/${fallbackTab.id}/`, { replace: true });
+        }
+      }
+      setToast({
+        type: "success",
+        title: "View deleted",
+        message: `"${deletingName}" has been removed.`,
+      });
+    } catch {
+      setToast({
+        type: "error",
+        title: "Error!",
+        message: "Could not delete view.",
+      });
+    }
   };
 
   return (
@@ -203,7 +630,67 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
         }}
       >
         {tabs.map((tab, index) => {
-          const isActive = activeId === tab.id;
+          const isActive = displayedActiveId === tab.id;
+          const isRenaming = renamingTabId === tab.id;
+
+          if (isRenaming) {
+            return (
+              <div
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  height: "100%",
+                  paddingLeft: 3,
+                  paddingRight: 8,
+                  marginLeft: index === 0 ? 0 : 2,
+                  borderBottom: `2px solid ${UNDERLINE}`,
+                  flexShrink: 0,
+                  boxSizing: "border-box",
+                }}
+              >
+                <ViewIcon viewType={tab.viewType} />
+                <input
+                  ref={renameInputRef}
+                  type="text"
+                  value={renameDraft}
+                  maxLength={255}
+                  aria-label="View name"
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onBlur={() => {
+                    void commitRename(tab);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void commitRename(tab);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setRenamingTabId(null);
+                    }
+                  }}
+                  style={{
+                    width: Math.max(64, Math.min(200, renameDraft.length * 7.5 + 16)),
+                    height: 22,
+                    padding: "0 4px",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 4,
+                    outline: "none",
+                    fontFamily: FONT,
+                    fontSize: 13,
+                    fontWeight: 500,
+                    color: TEXT_ACTIVE,
+                    background: "#ffffff",
+                  }}
+                />
+              </div>
+            );
+          }
+
           return (
             <button
               key={tab.id}
@@ -242,6 +729,26 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
             >
               <ViewIcon viewType={tab.viewType} />
               <span>{tab.label}</span>
+              {tab.isPrivate ? (
+                <img
+                  src="/icons/views/lock.svg"
+                  alt="Private"
+                  title="Private view"
+                  width={12}
+                  height={12}
+                  style={{ display: "block", opacity: 0.65, flexShrink: 0 }}
+                />
+              ) : null}
+              {tab.pinned ? (
+                <img
+                  src="/icons/views/pin.svg"
+                  alt="Pinned"
+                  title="Pinned view"
+                  width={12}
+                  height={12}
+                  style={{ display: "block", opacity: 0.65, flexShrink: 0 }}
+                />
+              ) : null}
             </button>
           );
         })}
@@ -262,8 +769,10 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
         <button
           ref={addViewRef}
           type="button"
+          disabled={isCreatingView}
           aria-haspopup="dialog"
           aria-expanded={addViewOpen}
+          data-prevent-outside-click
           onClick={() => {
             closeOptions();
             setAddViewOpen((v) => !v);
@@ -278,7 +787,7 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
             border: "none",
             borderBottom: "2px solid transparent",
             background: "transparent",
-            cursor: "pointer",
+            cursor: isCreatingView ? "wait" : "pointer",
             color: TEXT,
             fontFamily: FONT,
             fontSize: 13,
@@ -286,6 +795,7 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
             lineHeight: "15px",
             whiteSpace: "nowrap",
             flexShrink: 0,
+            opacity: isCreatingView ? 0.6 : 1,
             boxSizing: "border-box",
           }}
         >
@@ -307,16 +817,100 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
       <AddViewMenu
         open={addViewOpen}
         onClose={() => setAddViewOpen(false)}
-        onSelect={handleAddView}
+        onSelect={(typeId) => {
+          void handleAddView(typeId);
+        }}
         anchorRef={addViewRef}
       />
 
       <ViewOptionsMenu
-        open={optionsOpen}
+        open={optionsOpen && Boolean(optionsTab)}
         onClose={closeOptions}
         anchorRef={optionsAnchorRef}
         viewLabel={optionsTab?.label}
+        state={optionsState}
+        permissions={optionsPermissions}
+        onRename={() => {
+          if (!optionsTab) return;
+          setRenameDraft(optionsTab.label);
+          setRenamingTabId(optionsTab.id);
+        }}
+        onCopyLink={() => {
+          void handleCopyLink();
+        }}
+        onCustomize={() => {
+          if (optionsTab?.view) {
+            setCustomizeModalViewId(optionsTab.id);
+          }
+        }}
+        onTogglePin={(next) => {
+          if (!optionsTab || !slug || !pid) return;
+          if (optionsTab.isBase) {
+            void updateViewsBarPreferences({ base_tab_pinned: next });
+          } else if (optionsTab.view) {
+            void updateView(slug, pid, optionsTab.id, {
+              logo_props: {
+                in_use: optionsTab.view.logo_props?.in_use ?? "icon",
+                ...optionsTab.view.logo_props,
+                pinned: next,
+              },
+            }).catch(() => {
+              setToast({ type: "error", title: "Error!", message: "Could not update pin state." });
+            });
+          }
+        }}
+        onTogglePrivate={(next) => {
+          if (!optionsTab || optionsTab.isBase || !slug || !pid) return;
+          void updateView(slug, pid, optionsTab.id, {
+            access: next ? EViewAccess.PRIVATE : EViewAccess.PUBLIC,
+          }).catch(() => {
+            setToast({ type: "error", title: "Error!", message: "Could not update view privacy." });
+          });
+        }}
+        onToggleProtect={(next) => {
+          if (!optionsTab || !slug || !pid) return;
+          if (optionsTab.isBase) {
+            void updateViewsBarPreferences({ base_tab_protected: next });
+          } else {
+            void updateView(slug, pid, optionsTab.id, {
+              is_locked: next,
+            }).catch(() => {
+              setToast({ type: "error", title: "Error!", message: "Could not update view protection." });
+            });
+          }
+        }}
+        onToggleAutosave={(next) => {
+          if (!optionsTab) return;
+          void updateViewsBarPreferences({
+            autosave: {
+              ...viewsBarPrefs?.autosave,
+              [optionsTab.id]: next,
+            },
+          });
+        }}
+        onToggleDefaultView={(next) => {
+          if (!optionsTab) return;
+          void updateViewsBarPreferences({
+            default_view_id: next ? optionsTab.id : null,
+          });
+        }}
+        onDuplicate={() => {
+          void handleDuplicate();
+        }}
+        onDelete={() => {
+          void handleDelete();
+        }}
       />
+
+      {slug && pid && customizeModalViewId && getViewById(customizeModalViewId) ? (
+        <CreateUpdateProjectViewModal
+          isOpen={Boolean(customizeModalViewId)}
+          onClose={() => setCustomizeModalViewId(null)}
+          workspaceSlug={slug}
+          projectId={pid}
+          data={getViewById(customizeModalViewId)}
+        />
+      ) : null}
     </div>
   );
 });

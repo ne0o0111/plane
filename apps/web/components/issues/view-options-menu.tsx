@@ -6,12 +6,12 @@
 
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useOutsideClickDetector } from "@plane/hooks";
 
 /**
- * View-tab options popover — mock UI only (no persistence / API).
+ * View-tab options popover — ClickUp-style actions & toggles backed by ProjectViewStore.
  */
 
 const FONT = "Roboto, Helvetica, Arial, sans-serif";
@@ -27,11 +27,41 @@ const MENU_DURATION_MS = 160;
 const MENU_WIDTH = 260;
 const MENU_GAP = 6;
 
+export type TViewOptionsState = {
+  pin: boolean;
+  privateView: boolean;
+  protect: boolean;
+  autosave: boolean;
+  defaultView: boolean;
+};
+
+export type TViewOptionsPermissions = {
+  canRename: boolean;
+  canCustomize: boolean;
+  canTogglePin: boolean;
+  canTogglePrivate: boolean;
+  canToggleProtect: boolean;
+  canDuplicate: boolean;
+  canDelete: boolean;
+};
+
 type Props = {
   open: boolean;
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
   viewLabel?: string;
+  state: TViewOptionsState;
+  permissions: TViewOptionsPermissions;
+  onRename: () => void;
+  onCopyLink: () => void;
+  onCustomize: () => void;
+  onTogglePin: (next: boolean) => void;
+  onTogglePrivate: (next: boolean) => void;
+  onToggleProtect: (next: boolean) => void;
+  onToggleAutosave: (next: boolean) => void;
+  onToggleDefaultView: (next: boolean) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
 };
 
 function Icon({ children }: { children: ReactNode }) {
@@ -106,14 +136,28 @@ function computePosition(anchor: DOMRect): { top: number; left: number } {
   return { top, left };
 }
 
-function MenuRow(props: { icon: ReactNode; label: string; chevron?: boolean; muted?: boolean; onClick?: () => void }) {
-  const { icon, label, chevron, muted, onClick } = props;
+function MenuRow(props: {
+  icon: ReactNode;
+  label: string;
+  chevron?: boolean;
+  muted?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  onClick?: () => void;
+}) {
+  const { icon, label, chevron, muted, disabled = false, danger = false, onClick } = props;
   const [hovered, setHovered] = useState(false);
+  const isMuted = muted || disabled;
   return (
     <button
       type="button"
-      onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
+      disabled={disabled}
+      aria-disabled={disabled}
+      onClick={() => {
+        if (disabled) return;
+        onClick?.();
+      }}
+      onMouseEnter={() => !disabled && setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       style={{
         display: "flex",
@@ -124,12 +168,13 @@ function MenuRow(props: { icon: ReactNode; label: string; chevron?: boolean; mut
         padding: "0 10px",
         border: "none",
         borderRadius: 6,
-        background: hovered ? HOVER : "transparent",
-        cursor: "pointer",
+        background: !disabled && hovered ? HOVER : "transparent",
+        cursor: disabled ? "not-allowed" : "pointer",
         fontFamily: FONT,
         fontSize: 13,
         fontWeight: 400,
-        color: muted ? TEXT_MUTED : TEXT,
+        color: isMuted ? TEXT_MUTED : danger && hovered ? "#dc2626" : TEXT,
+        opacity: disabled ? 0.55 : 1,
         textAlign: "left",
         boxSizing: "border-box",
       }}
@@ -143,16 +188,27 @@ function MenuRow(props: { icon: ReactNode; label: string; chevron?: boolean; mut
   );
 }
 
-function ToggleRow(props: { icon: ReactNode; label: string; checked: boolean; onChange: (next: boolean) => void }) {
-  const { icon, label, checked, onChange } = props;
+function ToggleRow(props: {
+  icon: ReactNode;
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const { icon, label, checked, disabled = false, onChange } = props;
   const [hovered, setHovered] = useState(false);
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      onMouseEnter={() => setHovered(true)}
+      disabled={disabled}
+      aria-disabled={disabled}
+      onClick={() => {
+        if (disabled) return;
+        onChange(!checked);
+      }}
+      onMouseEnter={() => !disabled && setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       style={{
         display: "flex",
@@ -163,12 +219,13 @@ function ToggleRow(props: { icon: ReactNode; label: string; checked: boolean; on
         padding: "0 10px",
         border: "none",
         borderRadius: 6,
-        background: hovered ? HOVER : "transparent",
-        cursor: "pointer",
+        background: !disabled && hovered ? HOVER : "transparent",
+        cursor: disabled ? "not-allowed" : "pointer",
         fontFamily: FONT,
         fontSize: 13,
         fontWeight: 400,
-        color: TEXT,
+        color: disabled ? TEXT_MUTED : TEXT,
+        opacity: disabled ? 0.55 : 1,
         textAlign: "left",
         boxSizing: "border-box",
       }}
@@ -211,28 +268,54 @@ function Divider() {
   return <div style={{ height: 1, background: DIVIDER, margin: "4px 8px" }} />;
 }
 
-export function ViewOptionsMenu({ open, onClose, anchorRef, viewLabel }: Props) {
+export function ViewOptionsMenu({
+  open,
+  onClose,
+  anchorRef,
+  viewLabel,
+  state,
+  permissions,
+  onRename,
+  onCopyLink,
+  onCustomize,
+  onTogglePin,
+  onTogglePrivate,
+  onToggleProtect,
+  onToggleAutosave,
+  onToggleDefaultView,
+  onDuplicate,
+  onDelete,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [toggles, setToggles] = useState({
-    pin: false,
-    private: false,
-    protect: false,
-    autosave: true,
-    defaultView: false,
-  });
 
   useOutsideClickDetector(ref, onClose, false, open);
+
+  const updatePosition = useCallback(() => {
+    if (!anchorRef.current) return;
+    setPos(computePosition(anchorRef.current.getBoundingClientRect()));
+  }, [anchorRef]);
 
   useLayoutEffect(() => {
     if (!open || !anchorRef.current) {
       setPos(null);
       return;
     }
-    setPos(computePosition(anchorRef.current.getBoundingClientRect()));
-  }, [open, anchorRef]);
+    updatePosition();
+  }, [open, anchorRef, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onReposition = () => updatePosition();
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, true);
+    return () => {
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
+    };
+  }, [open, updatePosition]);
 
   useEffect(() => {
     if (!open) {
@@ -255,10 +338,6 @@ export function ViewOptionsMenu({ open, onClose, anchorRef, viewLabel }: Props) 
   }, [open, onClose]);
 
   if (!mounted || !pos || typeof document === "undefined") return null;
-
-  const setToggle = (key: keyof typeof toggles) => (next: boolean) => {
-    setToggles((prev) => ({ ...prev, [key]: next }));
-  };
 
   return createPortal(
     <div
@@ -284,32 +363,85 @@ export function ViewOptionsMenu({ open, onClose, anchorRef, viewLabel }: Props) 
         transformOrigin: "top left",
       }}
     >
-      <MenuRow icon={ICONS.pencil} label="Rename" />
-      <MenuRow icon={ICONS.link} label="Copy link to view" />
-      <MenuRow icon={ICONS.gear} label="Customize view" />
+      <MenuRow
+        icon={ICONS.pencil}
+        label="Rename"
+        disabled={!permissions.canRename}
+        onClick={() => {
+          onClose();
+          onRename();
+        }}
+      />
+      <MenuRow
+        icon={ICONS.link}
+        label="Copy link to view"
+        onClick={() => {
+          onClose();
+          onCopyLink();
+        }}
+      />
+      <MenuRow
+        icon={ICONS.gear}
+        label="Customize view"
+        disabled={!permissions.canCustomize}
+        onClick={() => {
+          onClose();
+          onCustomize();
+        }}
+      />
 
       <Divider />
 
-      <ToggleRow icon={ICONS.pin} label="Pin view" checked={toggles.pin} onChange={setToggle("pin")} />
-      <ToggleRow icon={ICONS.lock} label="Private view" checked={toggles.private} onChange={setToggle("private")} />
-      <ToggleRow icon={ICONS.shield} label="Protect view" checked={toggles.protect} onChange={setToggle("protect")} />
       <ToggleRow
-        icon={ICONS.save}
-        label="Autosave for me"
-        checked={toggles.autosave}
-        onChange={setToggle("autosave")}
+        icon={ICONS.pin}
+        label="Pin view"
+        checked={state.pin}
+        disabled={!permissions.canTogglePin}
+        onChange={onTogglePin}
       />
+      <ToggleRow
+        icon={ICONS.lock}
+        label="Private view"
+        checked={state.privateView}
+        disabled={!permissions.canTogglePrivate}
+        onChange={onTogglePrivate}
+      />
+      <ToggleRow
+        icon={ICONS.shield}
+        label="Protect view"
+        checked={state.protect}
+        disabled={!permissions.canToggleProtect}
+        onChange={onToggleProtect}
+      />
+      <ToggleRow icon={ICONS.save} label="Autosave for me" checked={state.autosave} onChange={onToggleAutosave} />
       <ToggleRow
         icon={ICONS.home}
         label="Set as default view"
-        checked={toggles.defaultView}
-        onChange={setToggle("defaultView")}
+        checked={state.defaultView}
+        onChange={onToggleDefaultView}
       />
 
       <Divider />
 
-      <MenuRow icon={ICONS.duplicate} label="Duplicate view" chevron />
-      <MenuRow icon={ICONS.trash} label="Delete view" muted />
+      <MenuRow
+        icon={ICONS.duplicate}
+        label="Duplicate view"
+        disabled={!permissions.canDuplicate}
+        onClick={() => {
+          onClose();
+          onDuplicate();
+        }}
+      />
+      <MenuRow
+        icon={ICONS.trash}
+        label="Delete view"
+        disabled={!permissions.canDelete}
+        danger={permissions.canDelete}
+        onClick={() => {
+          onClose();
+          onDelete();
+        }}
+      />
     </div>,
     document.body
   );

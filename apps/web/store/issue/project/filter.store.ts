@@ -166,6 +166,13 @@ export class ProjectIssuesFilter extends IssueFilterHelperStore implements IProj
     });
   };
 
+  private shouldAutosaveBaseTab(projectId: string): boolean {
+    const userProps = this.rootIssueStore.rootStore.memberRoot.project.getProjectUserProperties(projectId);
+    const viewsBarPrefs = userProps?.preferences?.views_bar;
+    if (viewsBarPrefs?.base_tab_protected) return false;
+    return viewsBarPrefs?.autosave?.["board-default"] !== false;
+  }
+
   /**
    * NOTE: This method is designed as a fallback function for the task filter store.
    * Only use this method directly when initializing filter instances.
@@ -182,9 +189,11 @@ export class ProjectIssuesFilter extends IssueFilterHelperStore implements IProj
       });
 
       this.rootIssueStore.projectIssues.fetchIssuesWithExistingPagination(workspaceSlug, projectId, "mutation");
-      await this.projectService.updateProjectUserProperties(workspaceSlug, projectId, {
-        rich_filters: filters,
-      });
+      if (this.shouldAutosaveBaseTab(projectId)) {
+        await this.projectService.updateProjectUserProperties(workspaceSlug, projectId, {
+          rich_filters: filters,
+        });
+      }
     } catch (error) {
       console.log("error while updating rich filters", error);
       throw error;
@@ -244,9 +253,11 @@ export class ProjectIssuesFilter extends IssueFilterHelperStore implements IProj
             this.rootIssueStore.projectIssues.fetchIssuesWithExistingPagination(workspaceSlug, projectId, "mutation");
           }
 
-          await this.projectService.updateProjectUserProperties(workspaceSlug, projectId, {
-            display_filters: _filters.displayFilters,
-          });
+          if (this.shouldAutosaveBaseTab(projectId)) {
+            await this.projectService.updateProjectUserProperties(workspaceSlug, projectId, {
+              display_filters: _filters.displayFilters,
+            });
+          }
 
           break;
         }
@@ -264,9 +275,11 @@ export class ProjectIssuesFilter extends IssueFilterHelperStore implements IProj
             });
           });
 
-          await this.projectService.updateProjectUserProperties(workspaceSlug, projectId, {
-            display_properties: _filters.displayProperties,
-          });
+          if (this.shouldAutosaveBaseTab(projectId)) {
+            await this.projectService.updateProjectUserProperties(workspaceSlug, projectId, {
+              display_properties: _filters.displayProperties,
+            });
+          }
           break;
         }
 

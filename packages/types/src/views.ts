@@ -35,6 +35,7 @@ export interface IProjectView {
   project: string;
   workspace: string;
   logo_props: TLogoProps | undefined;
+  sort_order?: number;
   is_locked: boolean;
   anchor?: string;
   owned_by: string;

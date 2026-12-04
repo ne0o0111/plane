@@ -142,18 +142,18 @@ export const ProjectViewForm = observer(function ProjectViewForm(props: Props) {
                 }
                 // TODO: fix types
                 onChange={(val: any) => {
-                  // oxlint-disable-next-line no-shadow
-                  let logoValue = {};
+                  let nextLogoValue = {};
 
                   if (val?.type === "emoji")
-                    logoValue = {
+                    nextLogoValue = {
                       value: val.value,
                     };
-                  else if (val?.type === "icon") logoValue = val.value;
+                  else if (val?.type === "icon") nextLogoValue = val.value;
 
                   setValue("logo_props", {
+                    ...logoValue,
                     in_use: val?.type,
-                    [val?.type]: logoValue,
+                    [val?.type]: nextLogoValue,
                   });
                   setIsOpen(false);
                 }}
