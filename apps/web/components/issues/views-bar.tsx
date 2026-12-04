@@ -35,10 +35,10 @@ import { useUser, useUserPermissions } from "@/hooks/store/user";
  */
 
 const FONT = "Roboto, Helvetica, Arial, sans-serif";
-const TEXT = "#646464";
-const TEXT_ACTIVE = "#202020";
-const DIVIDER = "#e0e0e0";
-const UNDERLINE = "#1a1a1a";
+const TEXT = "#71717a";
+const TEXT_ACTIVE = "#18181b";
+const DIVIDER = "#e4e4e7";
+const UNDERLINE = "#18181b";
 
 /** View types that map to Plane layouts and can be added from the picker */
 const WORKING_VIEW_TYPES = ["list", "board", "calendar", "table", "timeline"] as const;
@@ -118,8 +118,8 @@ type TLocationState = {
 
 function ViewIcon({ viewType }: { viewType: TWorkingViewType }) {
   return (
-    <span style={{ display: "block", width: 16, height: 16, flexShrink: 0 }}>
-      <img src={VIEW_TYPE_ICON_SRC[viewType]} alt="" width={16} height={16} style={{ display: "block" }} />
+    <span style={{ display: "block", width: 18, height: 18, flexShrink: 0 }}>
+      <img src={VIEW_TYPE_ICON_SRC[viewType]} alt="" width={18} height={18} style={{ display: "block" }} />
     </span>
   );
 }
@@ -610,10 +610,10 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
       style={{
         fontFamily: FONT,
         background: "#ffffff",
-        borderBottom: `1px solid ${DIVIDER}`,
-        height: 35,
-        paddingLeft: 12,
-        paddingRight: 12,
+        borderBottom: "1px solid rgba(228, 228, 231, 0.8)",
+        height: 48,
+        paddingLeft: 16,
+        paddingRight: 16,
         boxSizing: "border-box",
       }}
       role="tablist"
@@ -622,14 +622,14 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
       <div
         style={{
           display: "flex",
-          alignItems: "stretch",
+          alignItems: "center",
           height: "100%",
-          gap: 0,
+          gap: 4,
           overflowX: "auto",
           overflowY: "hidden",
         }}
       >
-        {tabs.map((tab, index) => {
+        {tabs.map((tab) => {
           const isActive = displayedActiveId === tab.id;
           const isRenaming = renamingTabId === tab.id;
 
@@ -643,11 +643,10 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 6,
+                  gap: 8,
                   height: "100%",
-                  paddingLeft: 3,
-                  paddingRight: 8,
-                  marginLeft: index === 0 ? 0 : 2,
+                  paddingLeft: 10,
+                  paddingRight: 10,
                   borderBottom: `2px solid ${UNDERLINE}`,
                   flexShrink: 0,
                   boxSizing: "border-box",
@@ -681,7 +680,7 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
                     borderRadius: 4,
                     outline: "none",
                     fontFamily: FONT,
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: 500,
                     color: TEXT_ACTIVE,
                     background: "#ffffff",
@@ -708,20 +707,18 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
                 position: "relative",
                 display: "flex",
                 alignItems: "center",
-                gap: 6,
+                gap: 8,
                 height: "100%",
-                paddingLeft: 3,
-                paddingRight: 8,
-                marginLeft: index === 0 ? 0 : 2,
+                paddingLeft: 10,
+                paddingRight: 10,
                 border: "none",
-                borderBottom: isActive ? `2px solid ${UNDERLINE}` : "2px solid transparent",
                 background: "transparent",
                 cursor: "pointer",
                 color: isActive ? TEXT_ACTIVE : TEXT,
                 fontFamily: FONT,
-                fontSize: 13,
-                fontWeight: isActive ? 500 : 400,
-                lineHeight: "15px",
+                fontSize: 14,
+                fontWeight: 500,
+                lineHeight: "20px",
                 whiteSpace: "nowrap",
                 flexShrink: 0,
                 boxSizing: "border-box",
@@ -729,6 +726,20 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
             >
               <ViewIcon viewType={tab.viewType} />
               <span>{tab.label}</span>
+              {isActive ? (
+                <span
+                  aria-hidden
+                  style={{
+                    position: "absolute",
+                    bottom: 0,
+                    left: 4,
+                    right: 4,
+                    height: 2,
+                    background: UNDERLINE,
+                    borderRadius: "999px 999px 0 0",
+                  }}
+                />
+              ) : null}
               {tab.isPrivate ? (
                 <img
                   src="/icons/views/lock.svg"
@@ -759,8 +770,8 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
             width: 1,
             height: 16,
             background: DIVIDER,
-            marginLeft: 8,
-            marginRight: 8,
+            marginLeft: 6,
+            marginRight: 6,
             flexShrink: 0,
             alignSelf: "center",
           }}
@@ -780,19 +791,19 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 4,
-            height: "100%",
-            paddingLeft: 5,
-            paddingRight: 6,
+            gap: 6,
+            height: 32,
+            paddingLeft: 10,
+            paddingRight: 10,
             border: "none",
-            borderBottom: "2px solid transparent",
+            borderRadius: 6,
             background: "transparent",
             cursor: isCreatingView ? "wait" : "pointer",
             color: TEXT,
             fontFamily: FONT,
-            fontSize: 13,
-            fontWeight: 400,
-            lineHeight: "15px",
+            fontSize: 14,
+            fontWeight: 500,
+            lineHeight: "20px",
             whiteSpace: "nowrap",
             flexShrink: 0,
             opacity: isCreatingView ? 0.6 : 1,
@@ -802,8 +813,8 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
           <img
             src="/icons/views/plus.svg"
             alt=""
-            width={16}
-            height={16}
+            width={18}
+            height={18}
             style={{
               display: "block",
               transition: "transform 200ms ease",

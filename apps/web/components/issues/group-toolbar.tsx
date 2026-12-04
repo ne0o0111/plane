@@ -23,13 +23,12 @@ import { useProject } from "@/hooks/store/use-project";
 import { useProjectView } from "@/hooks/store/use-project-view";
 
 const FONT = "Roboto, Helvetica, Arial, sans-serif";
-const DIVIDER = "#ececec";
-const ACTIVE_BG = "#f1effe";
-const ACTIVE_BORDER = "#d5cefb";
+const ACTIVE_BG = "rgba(95, 72, 234, 0.1)";
+const ACTIVE_BORDER = "rgba(95, 72, 234, 0.2)";
 const ACTIVE_TEXT = "#5f48ea";
 const INACTIVE_BG = "#ffffff";
-const INACTIVE_BORDER = "#e0e0e0";
-const INACTIVE_TEXT = "#525252";
+const INACTIVE_BORDER = "rgba(228, 228, 231, 0.9)";
+const INACTIVE_TEXT = "#3f3f46";
 const EMPTY_GROUP_BY_OPTIONS: TIssueGroupByOptions[] = [];
 const EMPTY_EXTRA_OPTIONS: string[] = [];
 
@@ -82,14 +81,14 @@ const pillStyle = (active: boolean, disabled: boolean): React.CSSProperties => (
   alignItems: "center",
   gap: 6,
   height: 28,
-  padding: "0 10px",
-  borderRadius: 9999,
+  padding: "0 12px",
+  borderRadius: 6,
   border: `1px solid ${active ? ACTIVE_BORDER : INACTIVE_BORDER}`,
   background: active ? ACTIVE_BG : INACTIVE_BG,
   color: active ? ACTIVE_TEXT : INACTIVE_TEXT,
   fontFamily: FONT,
-  fontSize: 13,
-  fontWeight: active ? 500 : 400,
+  fontSize: 12.5,
+  fontWeight: 500,
   lineHeight: "16px",
   whiteSpace: "nowrap",
   cursor: disabled ? "not-allowed" : "pointer",
@@ -189,10 +188,10 @@ export const IssuesGroupToolbar = observer(function IssuesGroupToolbar() {
       style={{
         alignItems: "center",
         gap: 8,
-        minHeight: 40,
-        padding: "6px 12px",
+        minHeight: 44,
+        padding: "10px 16px",
         background: "#ffffff",
-        borderBottom: `1px solid ${DIVIDER}`,
+        borderBottom: "1px solid rgba(228, 228, 231, 0.8)",
         fontFamily: FONT,
         boxSizing: "border-box",
       }}
