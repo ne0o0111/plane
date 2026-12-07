@@ -34,7 +34,7 @@ export const SidebarUserMenu = observer(function SidebarUserMenu() {
     {
       key: "dashboards",
       labelTranslationKey: "workspace_dashboards",
-      href: `/${workspaceSlug.toString()}/dashboards/`,
+      href: `/${workspaceSlug.toString()}/soon/dashboards`,
       access: [EUserWorkspaceRoles.ADMIN, EUserWorkspaceRoles.MEMBER],
       Icon: DashboardsOutline,
     },

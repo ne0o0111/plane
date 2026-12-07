@@ -29,6 +29,8 @@ export function withDockItems<P extends WithDockItemsProps>(WrappedComponent: Re
     const isHome = pathname === `/${slug}` || pathname === `/${slug}/`;
     const isSpaces = pathname.includes(`/${slug}/projects`);
     const isPlanner = pathname.includes(`/${slug}/active-cycles`);
+    const isDocs = pathname.includes(`/${slug}/soon/docs`);
+    const isDashboards = pathname.includes(`/${slug}/soon/dashboards`);
     const plannerDay = String(new Date().getDate());
 
     const dockItems: TAppRailDockItem[] = [
@@ -64,12 +66,16 @@ export function withDockItems<P extends WithDockItemsProps>(WrappedComponent: Re
       {
         label: "Docs",
         icon: <AppRailIcon src="/icons/app-rail/docs.svg" alt="Docs" />,
+        href: `/${slug}/soon/docs`,
+        isActive: isDocs,
         shouldRender: true,
         section: "top",
       },
       {
         label: "Dashboards",
         icon: <AppRailIcon src="/icons/app-rail/dashboards.svg" alt="Dashboards" />,
+        href: `/${slug}/soon/dashboards`,
+        isActive: isDashboards,
         shouldRender: true,
         section: "top",
       },
