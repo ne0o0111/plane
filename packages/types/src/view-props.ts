@@ -207,6 +207,7 @@ export interface IProjectViewsBarPreferences {
   base_tab_label?: string;
   base_tab_pinned?: boolean;
   base_tab_protected?: boolean;
+  tab_order?: string[];
 }
 
 export interface IProjectUserPropertiesResponse extends IIssueFiltersResponse {

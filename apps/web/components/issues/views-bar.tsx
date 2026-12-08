@@ -6,8 +6,8 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { cloneDeep } from "lodash-es";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { cloneDeep, sortBy } from "lodash-es";
 import { observer } from "mobx-react";
 import { useLocation, useNavigate, useParams } from "react-router";
 // plane imports
@@ -161,9 +161,13 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [customizeModalViewId, setCustomizeModalViewId] = useState<string | null>(null);
+  const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
+  const [draftOrder, setDraftOrder] = useState<string[] | null>(null);
 
   const addViewRef = useRef<HTMLButtonElement>(null);
   const tabRefs = useRef<Record<string, HTMLElement | null>>({});
+  const tabLeftsRef = useRef<Record<string, number>>({});
+  const didDragRef = useRef(false);
   const optionsAnchorRef = useRef<HTMLElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const isCommittingRenameRef = useRef(false);
@@ -198,6 +202,8 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
     setOptionsTabId(null);
     setRenamingTabId(null);
     setCustomizeModalViewId(null);
+    setDraggingTabId(null);
+    setDraftOrder(null);
   }, [pid]);
 
   // Focus inline rename input when activated
@@ -235,11 +241,58 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
       };
     });
 
-    const combined = [baseTab, ...savedTabs];
+    const order = viewsBarPrefs?.tab_order ?? [];
+    const rank = (id: string) => {
+      const index = order.indexOf(id);
+      return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+    };
+    const combined = sortBy([baseTab, ...savedTabs], (t) => rank(t.id));
     const pinnedTabs = combined.filter((t) => t.pinned);
     const unpinnedTabs = combined.filter((t) => !t.pinned);
     return [...pinnedTabs, ...unpinnedTabs];
-  }, [projectViews, viewsBarPrefs?.base_tab_label, viewsBarPrefs?.base_tab_pinned, viewsBarPrefs?.base_tab_protected]);
+  }, [
+    projectViews,
+    viewsBarPrefs?.base_tab_label,
+    viewsBarPrefs?.base_tab_pinned,
+    viewsBarPrefs?.base_tab_protected,
+    viewsBarPrefs?.tab_order,
+  ]);
+
+  const displayedTabs = useMemo(() => {
+    if (!draftOrder) return tabs;
+    const byId = new Map(tabs.map((t) => [t.id, t]));
+    const ordered = draftOrder.map((id) => byId.get(id)).filter((t): t is TViewTab => Boolean(t));
+    const missing = tabs.filter((t) => !draftOrder.includes(t.id));
+    return [...ordered, ...missing];
+  }, [tabs, draftOrder]);
+
+  const captureTabLefts = useCallback(() => {
+    const next: Record<string, number> = {};
+    for (const [id, el] of Object.entries(tabRefs.current)) {
+      if (el) next[id] = el.getBoundingClientRect().left;
+    }
+    tabLeftsRef.current = next;
+  }, []);
+
+  // FLIP: sibling tabs slide into the gap while dragging (ClickUp-style)
+  useLayoutEffect(() => {
+    if (!draggingTabId) return;
+    const prev = tabLeftsRef.current;
+    for (const [id, el] of Object.entries(tabRefs.current)) {
+      if (!el) continue;
+      const from = prev[id];
+      if (from === undefined) continue;
+      const dx = from - el.getBoundingClientRect().left;
+      if (!dx) continue;
+      el.style.transition = "none";
+      el.style.transform = `translateX(${dx}px)`;
+      // force reflow then animate to rest
+      void el.offsetWidth;
+      el.style.transition = "transform 180ms ease";
+      el.style.transform = "";
+    }
+    captureTabLefts();
+  }, [draftOrder, draggingTabId, captureTabLefts]);
 
   // Track active view when directly on `/views/:viewId`
   useEffect(() => {
@@ -347,6 +400,10 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
 
   const handleSelectTab = (tab: TViewTab) => {
     if (renamingTabId === tab.id) return;
+    if (didDragRef.current) {
+      didDragRef.current = false;
+      return;
+    }
 
     if (activeId === tab.id) {
       setAddViewOpen(false);
@@ -371,6 +428,19 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
       setLastActiveView(pid, tab.id);
       navigate(`/${slug}/projects/${pid}/views/${tab.id}/`);
     }
+  };
+
+  const persistDraftOrder = () => {
+    if (!draftOrder) return;
+    const current = tabs.map((t) => t.id);
+    const same = current.length === draftOrder.length && current.every((id, i) => id === draftOrder[i]);
+    if (!same) {
+      updateViewsBarPreferences({ tab_order: draftOrder }).catch(() => {
+        setToast({ type: "error", title: "Error!", message: "Could not save tab order." });
+      });
+    }
+    setDraftOrder(null);
+    setDraggingTabId(null);
   };
 
   const handleAddView = async (viewTypeId: string) => {
@@ -629,9 +699,10 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
           overflowY: "hidden",
         }}
       >
-        {tabs.map((tab) => {
+        {displayedTabs.map((tab) => {
           const isActive = displayedActiveId === tab.id;
           const isRenaming = renamingTabId === tab.id;
+          const isDragging = draggingTabId === tab.id;
 
           if (isRenaming) {
             return (
@@ -702,9 +773,51 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
               aria-haspopup={isActive ? "menu" : undefined}
               aria-expanded={isActive && optionsOpen && optionsTabId === tab.id ? true : undefined}
               data-prevent-outside-click
+              draggable={!isRenaming}
               onClick={() => handleSelectTab(tab)}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", tab.id);
+                closeOptions();
+                didDragRef.current = false;
+                captureTabLefts();
+                setDraggingTabId(tab.id);
+                setDraftOrder(displayedTabs.map((t) => t.id));
+              }}
+              onDragOver={(e) => {
+                if (!draggingTabId || !draftOrder) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                const from = draftOrder.indexOf(draggingTabId);
+                const to = draftOrder.indexOf(tab.id);
+                if (from === -1 || to === -1 || from === to) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const mid = rect.left + rect.width / 2;
+                if (from < to && e.clientX < mid) return;
+                if (from > to && e.clientX > mid) return;
+                didDragRef.current = true;
+                captureTabLefts();
+                setDraftOrder((prev) => {
+                  if (!prev) return prev;
+                  const next = [...prev];
+                  next.splice(to, 0, ...next.splice(from, 1));
+                  return next;
+                });
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                persistDraftOrder();
+              }}
+              onDragEnd={() => {
+                persistDraftOrder();
+              }}
               style={{
                 position: "relative",
+                zIndex: isDragging ? 2 : 1,
+                opacity: isDragging ? 0.55 : 1,
+                boxShadow: isDragging ? "0 4px 12px rgba(0,0,0,0.12)" : "none",
+                borderRadius: isDragging ? 6 : 0,
+                background: isDragging ? "#ffffff" : "transparent",
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
@@ -712,8 +825,7 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
                 paddingLeft: 10,
                 paddingRight: 10,
                 border: "none",
-                background: "transparent",
-                cursor: "pointer",
+                cursor: isDragging ? "grabbing" : "pointer",
                 color: isActive ? TEXT_ACTIVE : TEXT,
                 fontFamily: FONT,
                 fontSize: 14,
