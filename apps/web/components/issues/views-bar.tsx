@@ -7,6 +7,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { cloneDeep, sortBy } from "lodash-es";
 import { observer } from "mobx-react";
 import { useLocation, useNavigate, useParams } from "react-router";
@@ -398,6 +399,17 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
     optionsAnchorRef.current = null;
   }, []);
 
+  const openTabOptions = (tab: TViewTab) => {
+    setAddViewOpen(false);
+    if (optionsOpen && optionsTabId === tab.id) {
+      closeOptions();
+      return;
+    }
+    optionsAnchorRef.current = tabRefs.current[tab.id] ?? null;
+    setOptionsTabId(tab.id);
+    setOptionsOpen(true);
+  };
+
   const handleSelectTab = (tab: TViewTab) => {
     if (renamingTabId === tab.id) return;
     if (didDragRef.current) {
@@ -405,15 +417,9 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
       return;
     }
 
+    // Click the active tab again → toggle options menu (same as right-click)
     if (activeId === tab.id) {
-      setAddViewOpen(false);
-      if (optionsOpen && optionsTabId === tab.id) {
-        closeOptions();
-        return;
-      }
-      optionsAnchorRef.current = tabRefs.current[tab.id] ?? null;
-      setOptionsTabId(tab.id);
-      setOptionsOpen(true);
+      openTabOptions(tab);
       return;
     }
 
@@ -428,6 +434,13 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
       setLastActiveView(pid, tab.id);
       navigate(`/${slug}/projects/${pid}/views/${tab.id}/`);
     }
+  };
+
+  const handleTabContextMenu = (e: ReactMouseEvent, tab: TViewTab) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (renamingTabId === tab.id) return;
+    openTabOptions(tab);
   };
 
   const persistDraftOrder = () => {
@@ -770,11 +783,12 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
               type="button"
               role="tab"
               aria-selected={isActive}
-              aria-haspopup={isActive ? "menu" : undefined}
-              aria-expanded={isActive && optionsOpen && optionsTabId === tab.id ? true : undefined}
+              aria-haspopup="menu"
+              aria-expanded={optionsOpen && optionsTabId === tab.id ? true : undefined}
               data-prevent-outside-click
               draggable={!isRenaming}
               onClick={() => handleSelectTab(tab)}
+              onContextMenu={(e) => handleTabContextMenu(e, tab)}
               onDragStart={(e) => {
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData("text/plain", tab.id);
