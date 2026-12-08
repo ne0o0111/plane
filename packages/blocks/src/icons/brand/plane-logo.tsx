@@ -6,22 +6,141 @@
 
 import * as React from "react";
 
-export type PlaneLogoProps = React.ComponentPropsWithoutRef<"svg">;
+export type PlaneLogoProps = React.ComponentPropsWithoutRef<"svg"> & {
+  /** Play the Assemble & Snap entrance animation (default: true). */
+  animated?: boolean;
+  /** Repeat the Assemble & Snap animation continuously (useful for splash/loaders). */
+  loop?: boolean;
+};
 
-export function PlaneLogo({ width = "85", height = "52", className, color = "currentColor" }: PlaneLogoProps) {
+/**
+ * Ergonic Isometric Fold brand mark (Cobalt Light palette + smooth Assemble & Snap animation).
+ */
+export function PlaneLogo({
+  width = 48,
+  height = 48,
+  className,
+  style,
+  animated = true,
+  loop = false,
+  ...rest
+}: PlaneLogoProps) {
+  const modeClass = loop ? "ergonic-logo-loop" : animated ? "ergonic-logo-enter" : "ergonic-logo-static";
+
   return (
     <svg
       width={width}
       height={height}
-      viewBox="0 0 85 52"
-      fill={color}
+      viewBox="0 0 48 48"
+      fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={className}
+      className={[modeClass, className].filter(Boolean).join(" ")}
+      style={{ overflow: "visible", ...style }}
+      {...rest}
     >
-      <path
-        d="M44.3223 2.9264C44.3223 0.754665 46.6083 -0.65811 48.5508 0.313121L80.4551 16.2653C82.9294 17.5024 84.4922 20.0321 84.4922 22.7985V48.2487C84.4922 50.4204 82.2071 51.833 80.2646 50.8619L62.3281 41.8932V22.7975C62.3281 20.0311 60.7653 17.5015 58.291 16.2643L44.3223 9.27992V2.9264ZM0 2.92543C8.01645e-05 0.753753 2.28609 -0.659069 4.22852 0.312144L22.1582 9.27699V28.3766C22.1582 31.1428 23.7213 33.6716 26.1953 34.9088L40.1699 41.8952V48.2487C40.1697 50.4202 37.8847 51.832 35.9424 50.861L4.03711 34.9088C1.56305 33.6716 0 31.1428 0 28.3766V2.92543ZM22.1582 2.92543C22.1583 0.753753 24.4443 -0.659069 26.3867 0.312144L44.3223 9.27992V28.3776C44.3223 31.1439 45.8861 33.6727 48.3604 34.9098L62.3281 41.8932V48.2487C62.3279 50.4202 60.0429 51.832 58.1006 50.861L40.1699 41.8952V22.7975C40.1699 20.0311 38.6071 17.5015 36.1328 16.2643L22.1582 9.27699V2.92543Z"
-        fill={color}
-      />
+      <style>{`
+        .ergonic-p-top,
+        .ergonic-p-left,
+        .ergonic-p-b1,
+        .ergonic-p-b2,
+        .ergonic-p-b3 {
+          will-change: transform, opacity;
+          transform-box: fill-box;
+          transform-origin: center;
+        }
+
+        /* Single entrance animation */
+        @keyframes ergonicSnapTop {
+          0% { transform: translate3d(0, -8px, 0); opacity: 0; }
+          68% { transform: translate3d(0, 0.8px, 0); opacity: 1; }
+          100% { transform: translate3d(0, 0, 0); opacity: 1; }
+        }
+        @keyframes ergonicSnapLeft {
+          0% { transform: translate3d(-7px, 4px, 0); opacity: 0; }
+          68% { transform: translate3d(0.7px, -0.4px, 0); opacity: 1; }
+          100% { transform: translate3d(0, 0, 0); opacity: 1; }
+        }
+        @keyframes ergonicSnapRight {
+          0% { transform: translate3d(8px, -4.6px, 0); opacity: 0; }
+          68% { transform: translate3d(-0.8px, 0.45px, 0); opacity: 1; }
+          100% { transform: translate3d(0, 0, 0); opacity: 1; }
+        }
+
+        .ergonic-logo-enter .ergonic-p-top {
+          animation: ergonicSnapTop 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .ergonic-logo-enter .ergonic-p-left {
+          animation: ergonicSnapLeft 480ms cubic-bezier(0.22, 1, 0.36, 1) 45ms both;
+        }
+        .ergonic-logo-enter .ergonic-p-b1 {
+          animation: ergonicSnapRight 480ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both;
+        }
+        .ergonic-logo-enter .ergonic-p-b2 {
+          animation: ergonicSnapRight 480ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+        }
+        .ergonic-logo-enter .ergonic-p-b3 {
+          animation: ergonicSnapRight 480ms cubic-bezier(0.22, 1, 0.36, 1) 190ms both;
+        }
+
+        /* Continuous smooth loop for loaders/spinners (silent rest at 90%-100% prevents wrap flicker) */
+        @keyframes ergonicLoopTop {
+          0% { transform: translate3d(0, -8px, 0); opacity: 0; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+          26% { transform: translate3d(0, 0.7px, 0); opacity: 1; animation-timing-function: ease-out; }
+          34%, 70% { transform: translate3d(0, 0, 0); opacity: 1; animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
+          88%, 100% { transform: translate3d(0, -8px, 0); opacity: 0; }
+        }
+        @keyframes ergonicLoopLeft {
+          0%, 3% { transform: translate3d(-7px, 4px, 0); opacity: 0; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+          29% { transform: translate3d(0.6px, -0.35px, 0); opacity: 1; animation-timing-function: ease-out; }
+          37%, 70% { transform: translate3d(0, 0, 0); opacity: 1; animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
+          88%, 100% { transform: translate3d(-7px, 4px, 0); opacity: 0; }
+        }
+        @keyframes ergonicLoopB1 {
+          0%, 6% { transform: translate3d(8px, -4.6px, 0); opacity: 0; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+          32% { transform: translate3d(-0.6px, 0.35px, 0); opacity: 1; animation-timing-function: ease-out; }
+          40%, 70% { transform: translate3d(0, 0, 0); opacity: 1; animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
+          89%, 100% { transform: translate3d(8px, -4.6px, 0); opacity: 0; }
+        }
+        @keyframes ergonicLoopB2 {
+          0%, 10% { transform: translate3d(8px, -4.6px, 0); opacity: 0; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+          36% { transform: translate3d(-0.6px, 0.35px, 0); opacity: 1; animation-timing-function: ease-out; }
+          44%, 70% { transform: translate3d(0, 0, 0); opacity: 1; animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
+          91%, 100% { transform: translate3d(8px, -4.6px, 0); opacity: 0; }
+        }
+        @keyframes ergonicLoopB3 {
+          0%, 14% { transform: translate3d(8px, -4.6px, 0); opacity: 0; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+          40% { transform: translate3d(-0.6px, 0.35px, 0); opacity: 1; animation-timing-function: ease-out; }
+          48%, 70% { transform: translate3d(0, 0, 0); opacity: 1; animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
+          93%, 100% { transform: translate3d(8px, -4.6px, 0); opacity: 0; }
+        }
+
+        .ergonic-logo-loop .ergonic-p-top { animation: ergonicLoopTop 2.4s infinite; }
+        .ergonic-logo-loop .ergonic-p-left { animation: ergonicLoopLeft 2.4s infinite; }
+        .ergonic-logo-loop .ergonic-p-b1 { animation: ergonicLoopB1 2.4s infinite; }
+        .ergonic-logo-loop .ergonic-p-b2 { animation: ergonicLoopB2 2.4s infinite; }
+        .ergonic-logo-loop .ergonic-p-b3 { animation: ergonicLoopB3 2.4s infinite; }
+
+        /* Hover micro-interaction only when not looping */
+        .ergonic-logo-static .ergonic-p-top,
+        .ergonic-logo-static .ergonic-p-left,
+        .ergonic-logo-static .ergonic-p-b1,
+        .ergonic-logo-static .ergonic-p-b2,
+        .ergonic-logo-static .ergonic-p-b3 {
+          transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .ergonic-logo-static:hover .ergonic-p-top { transform: translate3d(0, -1.8px, 0); }
+        .ergonic-logo-static:hover .ergonic-p-left { transform: translate3d(-1.1px, 0.6px, 0); }
+        .ergonic-logo-static:hover .ergonic-p-b1 { transform: translate3d(1.4px, -0.8px, 0); }
+        .ergonic-logo-static:hover .ergonic-p-b2 { transform: translate3d(2.2px, -1.2px, 0); }
+        .ergonic-logo-static:hover .ergonic-p-b3 { transform: translate3d(1.4px, -0.8px, 0); }
+      `}</style>
+      <rect width="48" height="48" rx="12" fill="#EFF6FF" />
+      <rect x="0.6" y="0.6" width="46.8" height="46.8" rx="11.4" stroke="rgba(37,99,235,0.18)" strokeWidth="1.2" />
+      <path className="ergonic-p-top" d="M24 8.5L37.5 16.3L24 24.1L10.5 16.3L24 8.5Z" fill="#60A5FA" />
+      <path className="ergonic-p-left" d="M10.5 16.3L24 24.1V39.5L10.5 31.7V16.3Z" fill="#2563EB" />
+      <path className="ergonic-p-b1" d="M24 24.1L37.5 16.3V20.5L24 28.3V24.1Z" fill="#1E3A8A" />
+      <path className="ergonic-p-b2" d="M24 30.1L34.5 24.0V28.0L24 34.1V30.1Z" fill="#0EA5E9" />
+      <path className="ergonic-p-b3" d="M24 35.5L37.5 27.7V31.7L24 39.5V35.5Z" fill="#1D4ED8" />
     </svg>
   );
 }

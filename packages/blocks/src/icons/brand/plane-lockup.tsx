@@ -11,19 +11,22 @@ export type PlaneLockupProps = React.ComponentPropsWithoutRef<"span"> & {
   width?: string | number;
   height?: string | number;
   color?: string;
+  animated?: boolean;
+  loop?: boolean;
 };
 
-/** Product lockup: mark + “Ergonic” wordmark (replaces former Plane wordmark SVG). */
+/** Product lockup: Ergonic Isometric Fold mark + wordmark. */
 export function PlaneLockup({
-  height = 20,
+  height = 24,
   className,
   color = "currentColor",
   style,
   width: _width,
+  animated = true,
+  loop = false,
   ...rest
 }: PlaneLockupProps) {
-  const h = typeof height === "string" ? Number.parseFloat(height) || 20 : height;
-  const logoWidth = Math.round((h * 85) / 52);
+  const h = typeof height === "string" ? Number.parseFloat(height) || 24 : height;
 
   return (
     <span
@@ -32,24 +35,31 @@ export function PlaneLockup({
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: Math.max(6, Math.round(h * 0.35)),
+        gap: Math.max(7, Math.round(h * 0.35)),
         color,
         height: h,
         lineHeight: 1,
         ...style,
       }}
     >
-      <PlaneLogo height={h} width={logoWidth} color={color} className="shrink-0" style={{ display: "block" }} />
+      <PlaneLogo
+        height={h}
+        width={h}
+        animated={animated}
+        loop={loop}
+        className="shrink-0"
+        style={{ display: "block" }}
+      />
       <span
         style={{
-          fontSize: Math.round(h * 0.9),
+          fontSize: Math.round(h * 0.85),
           fontWeight: 700,
           letterSpacing: "-0.03em",
           whiteSpace: "nowrap",
           color: "inherit",
         }}
       >
-        Ergonic
+        ergonic
       </span>
     </span>
   );
