@@ -22,7 +22,13 @@ import { Icon } from "@makeplane/propel/components/icon";
 import { IconButton } from "@makeplane/propel/components/icon-button";
 import { Tooltip } from "@makeplane/propel/components/tooltip";
 import { Button } from "@makeplane/propel/elements/button";
-import { AnalyticsOutline, LockOutline, PreferencesOutline, WorkItemsOutline } from "@makeplane/propel/icons";
+import {
+  AddOutline,
+  AnalyticsOutline,
+  LockOutline,
+  PreferencesOutline,
+  WorkItemsOutline,
+} from "@makeplane/propel/icons";
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties } from "@plane/types";
 import { EIssuesStoreType } from "@plane/types";
 import { Breadcrumbs } from "@plane/blocks/breadcrumb";
@@ -245,18 +251,34 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
           ) : null}
         </div>
         {canUserCreateIssue && (
-          <Button
-            variant="primary"
-            size="md"
-            stretch="auto"
-            type="button"
-            onClick={() => {
-              toggleCreateIssueModal(true, EIssuesStoreType.PROJECT_VIEW);
-            }}
-          >
-            <div className="block sm:hidden">{t("issue.label", { count: 1 })}</div>
-            <div className="hidden sm:block">{t("issue.add.label")}</div>
-          </Button>
+          <>
+            {/* the labelled button needs more room than a phone header has, so it is an icon button below md */}
+            <div className="hidden md:block">
+              <Button
+                variant="primary"
+                size="md"
+                stretch="auto"
+                type="button"
+                onClick={() => {
+                  toggleCreateIssueModal(true, EIssuesStoreType.PROJECT_VIEW);
+                }}
+              >
+                <div className="block sm:hidden">{t("issue.label", { count: 1 })}</div>
+                <div className="hidden sm:block">{t("issue.add.label")}</div>
+              </Button>
+            </div>
+            <div className="md:hidden">
+              <IconButton
+                variant="primary"
+                size="md"
+                icon={<Icon icon={AddOutline} />}
+                aria-label={t("issue.add.label")}
+                onClick={() => {
+                  toggleCreateIssueModal(true, EIssuesStoreType.PROJECT_VIEW);
+                }}
+              />
+            </div>
+          </>
         )}
       </Header.RightItem>
     </Header>
