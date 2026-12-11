@@ -15,7 +15,7 @@ export type PlaneLockupProps = React.ComponentPropsWithoutRef<"span"> & {
   loop?: boolean;
 };
 
-/** Product lockup: Ergonic Isometric Fold mark + wordmark. */
+/** Product lockup: Ergonic folded-ribbon mark + wordmark. */
 export function PlaneLockup({
   height = 24,
   className,
