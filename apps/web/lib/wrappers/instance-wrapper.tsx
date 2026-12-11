@@ -7,6 +7,8 @@
 import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import useSWR from "swr";
+// plane imports
+import { useLogoIntroHold } from "@plane/blocks/icons";
 // components
 import { LogoSpinner } from "@/components/common/logo-spinner";
 import { InstanceNotReady, MaintenanceView } from "@/components/instance";
@@ -28,8 +30,9 @@ const InstanceWrapper = observer(function InstanceWrapper(props: TInstanceWrappe
     { revalidateOnFocus: false }
   );
 
-  // loading state
-  if ((isLoading || isInstanceSWRLoading) && !instance)
+  // loading state (held until the logo animation has played in full)
+  const showLoader = useLogoIntroHold((isLoading || isInstanceSWRLoading) && !instance);
+  if (showLoader)
     return (
       <div className="relative flex h-screen w-full items-center justify-center">
         <LogoSpinner />

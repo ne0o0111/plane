@@ -14,7 +14,7 @@ import { LogOutOutline } from "@makeplane/propel/icons";
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { Button } from "@makeplane/propel/components/button";
 import { EmptyStateDetailed } from "@plane/blocks/empty-state";
-import { PlaneLogo } from "@plane/blocks/icons";
+import { PlaneLogo, useLogoIntroHold } from "@plane/blocks/icons";
 import { setToast } from "@plane/blocks/toast";
 import { Tooltip } from "@makeplane/propel/components/tooltip";
 // components
@@ -136,7 +136,8 @@ export const WorkspaceAuthWrapper = observer(function WorkspaceAuthWrapper(props
   };
 
   // if list of workspaces are not there then we have to render the spinner
-  if (isParentLoading || allWorkspaces === undefined || loader) {
+  const showLoader = useLogoIntroHold(isParentLoading || allWorkspaces === undefined || loader);
+  if (showLoader || allWorkspaces === undefined) {
     return (
       <div className="grid h-full place-items-center rounded-lg border border-subtle p-4">
         <div className="flex flex-col items-center gap-3 text-center">

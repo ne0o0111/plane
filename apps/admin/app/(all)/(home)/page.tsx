@@ -5,6 +5,8 @@
  */
 
 import { observer } from "mobx-react";
+// plane imports
+import { useLogoIntroHold } from "@plane/blocks/icons";
 // components
 import { LogoSpinner } from "@/components/common/logo-spinner";
 import { InstanceFailureView } from "@/components/instance/failure";
@@ -20,7 +22,8 @@ function HomePage() {
   const { instance, error } = useInstance();
 
   // if instance is not fetched, show loading
-  if (!instance && !error) {
+  const showLoader = useLogoIntroHold(!instance && !error);
+  if (showLoader) {
     return (
       <div className="flex h-screen w-full items-center justify-center">
         <LogoSpinner />

@@ -12,6 +12,7 @@ export type { IntakeStateGroup, StateGroup, StateIconSize } from "./state/helper
 export { BlockedIcon } from "./blocked-icon";
 export { BlockerIcon } from "./blocker-icon";
 export { PlaneLockup } from "./brand/plane-lockup";
+export { LOGO_INTRO_MS, useLogoIntroHold } from "./brand/logo-intro";
 export { PlaneLogo } from "./brand/plane-logo";
 export { CalendarAfterIcon } from "./calendar-after-icon";
 export { CalendarBeforeIcon } from "./calendar-before-icon";

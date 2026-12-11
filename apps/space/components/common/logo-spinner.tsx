@@ -9,7 +9,7 @@ import { PlaneLogo } from "@plane/blocks/icons";
 export function LogoSpinner() {
   return (
     <div className="flex items-center justify-center">
-      <PlaneLogo loop className="size-8 sm:size-11" aria-label="Loading" />
+      <PlaneLogo syncIntro className="size-8 sm:size-11" aria-label="Loading" />
     </div>
   );
 }

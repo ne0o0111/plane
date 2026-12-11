@@ -10,7 +10,7 @@ import { useTheme } from "next-themes";
 import useSWR from "swr";
 // plane imports
 import { SPACE_BASE_PATH } from "@plane/constants";
-import { PlaneLockup } from "@plane/blocks/icons";
+import { PlaneLockup, useLogoIntroHold } from "@plane/blocks/icons";
 // assets
 import PlaneBackgroundPatternDark from "@/app/assets/auth/background-pattern-dark.svg?url";
 import PlaneBackgroundPattern from "@/app/assets/auth/background-pattern.svg?url";
@@ -39,7 +39,8 @@ export const InstanceProvider = observer(function InstanceProvider({ children }:
     revalidateIfStale: true,
   });
 
-  if (!instance && !error)
+  const showLoader = useLogoIntroHold(!instance && !error);
+  if (showLoader)
     return (
       <div className="flex h-screen w-full items-center justify-center">
         <LogoSpinner />

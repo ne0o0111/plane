@@ -8,6 +8,8 @@ import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import { useSearchParams, usePathname } from "next/navigation";
 import useSWR from "swr";
+// plane imports
+import { useLogoIntroHold } from "@plane/blocks/icons";
 // components
 import { LogoSpinner } from "@/components/common/logo-spinner";
 // helpers
@@ -88,7 +90,8 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
     return redirectionRoute;
   };
 
-  if ((isUserSWRLoading || isUserLoading || workspacesLoader) && !currentUser?.id)
+  const showLoader = useLogoIntroHold((isUserSWRLoading || isUserLoading || workspacesLoader) && !currentUser?.id);
+  if (showLoader)
     return (
       <div className="relative flex h-screen w-full items-center justify-center">
         <LogoSpinner />
