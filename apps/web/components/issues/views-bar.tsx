@@ -470,7 +470,7 @@ export const IssuesViewsBar = observer(function IssuesViewsBar() {
     const layout = VIEW_TYPE_TO_LAYOUT[viewTypeId];
     const displayFilters = getComputedDisplayFilters({
       layout,
-      ...(layout === EIssueLayoutTypes.KANBAN ? { group_by: "state" } : {}),
+      ...(layout === EIssueLayoutTypes.KANBAN ? { group_by: "state", show_empty_groups: true } : {}),
     });
 
     setIsCreatingView(true);
